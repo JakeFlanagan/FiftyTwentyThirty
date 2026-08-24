@@ -18,9 +18,9 @@ def test_total_income_sums_multiple_sources():
 
 
 def test_bucket_target_percentages():
-    assert bucket_target(1000, "needs") == 500
-    assert bucket_target(1000, "wants") == 300
-    assert bucket_target(1000, "savings") == 200
+    assert bucket_target(1000, 0.5) == 500
+    assert bucket_target(1000, 0.3) == 300
+    assert bucket_target(1000, 0.2) == 200
 
 
 def test_bucket_actual_mixed_line_items():
@@ -57,27 +57,16 @@ def test_free_is_income_minus_used():
     assert round(free(2751.48, 1421.93), 2) == 1329.55
 
 
-def test_days_remaining_excludes_today():
-    # today is the 2nd, reset day is the 3rd -> 1 day left in the cycle
-    assert days_remaining(date(2026, 1, 2), 3) == 1
+def test_days_remaining_counts_full_days_between_dates():
+    assert days_remaining(date(2026, 1, 2), date(2026, 1, 3)) == 1
 
 
-def test_days_remaining_on_reset_day_rolls_to_next_cycle():
-    # logging on the reset day itself starts a fresh, full cycle
-    assert days_remaining(date(2026, 1, 3), 3) == 31
+def test_days_remaining_zero_when_target_is_today():
+    assert days_remaining(date(2026, 1, 3), date(2026, 1, 3)) == 0
 
 
-def test_days_remaining_handles_february_non_leap_year():
-    assert days_remaining(date(2026, 2, 3), 3) == 28
-
-
-def test_days_remaining_clamps_reset_day_past_month_end():
-    # reset_day 31 requested from Feb 1st; Feb 2026 only has 28 days
-    assert days_remaining(date(2026, 2, 1), 31) == 27
-
-
-def test_days_remaining_handles_30_day_month():
-    assert days_remaining(date(2026, 4, 3), 3) == 30
+def test_days_remaining_full_month_cycle():
+    assert days_remaining(date(2026, 1, 3), date(2026, 2, 3)) == 31
 
 
 def test_burn_rate_daily_and_weekly():

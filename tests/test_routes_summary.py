@@ -16,7 +16,7 @@ def test_summary_on_fresh_profile_is_all_zero(client):
 
 def test_summary_computes_bucket_targets_and_actuals(client):
     pid = _profile_id(client)
-    client.post(f"/api/profiles/{pid}/income", json={"name": "UC", "amount": 1000, "pay_day": 3})
+    client.post(f"/api/profiles/{pid}/income", json={"name": "UC", "amount": 1000, "schedule": {"type": "monthday", "day": 3}})
     client.post(
         f"/api/profiles/{pid}/line_items",
         json={"bucket": "needs", "name": "Rent", "amount": 400, "status": "normal"},
@@ -40,7 +40,7 @@ def test_summary_computes_bucket_targets_and_actuals(client):
 
 def test_summary_wants_burn_rate_present_and_nonnegative(client):
     pid = _profile_id(client)
-    client.post(f"/api/profiles/{pid}/income", json={"name": "UC", "amount": 1000, "pay_day": 3})
+    client.post(f"/api/profiles/{pid}/income", json={"name": "UC", "amount": 1000, "schedule": {"type": "monthday", "day": 3}})
     client.post(
         f"/api/profiles/{pid}/line_items",
         json={"bucket": "wants", "name": "Food", "amount": 100, "status": "normal"},

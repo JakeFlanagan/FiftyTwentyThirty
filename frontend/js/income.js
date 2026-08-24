@@ -1,21 +1,7 @@
 import * as api from "./api.js";
 import { notifyChange, escapeHtml } from "./state.js";
 import { openModal, closeModal } from "./modal.js";
-
-function ordinal(n) {
-  const v = n % 100;
-  if (v >= 11 && v <= 13) return `${n}th`;
-  switch (n % 10) {
-    case 1:
-      return `${n}st`;
-    case 2:
-      return `${n}nd`;
-    case 3:
-      return `${n}rd`;
-    default:
-      return `${n}th`;
-  }
-}
+import { renderScheduleFields, readScheduleFields, describeSchedule, formatNextDate } from "./schedule.js";
 
 export async function renderIncome(profileId) {
   const container = document.getElementById("income-card");
@@ -23,8 +9,13 @@ export async function renderIncome(profileId) {
   const total = income.reduce((sum, src) => sum + src.amount, 0);
 
   container.innerHTML = `
-    <h2>Income</h2>
-    <div class="income-total">£${total.toFixed(2)}</div>
+    <div class="income-header">
+      <div>
+        <h2>Income</h2>
+        <div class="income-total">£${total.toFixed(2)}</div>
+      </div>
+      <div class="income-summary" id="income-summary-slot"></div>
+    </div>
     <div class="income-list" id="income-list"></div>
     <button class="add-button" id="add-income">+ Add income source</button>
   `;
@@ -34,7 +25,11 @@ export async function renderIncome(profileId) {
     const row = document.createElement("div");
     row.className = "income-row";
     row.innerHTML = `
-      <span class="income-name">📅 ${escapeHtml(src.name)} (${ordinal(src.pay_day)})</span>
+      <span class="income-name">
+        📅 ${escapeHtml(src.name)}
+        <span class="item-schedule">${describeSchedule(src.schedule)}</span>
+        <span class="item-next">Next: ${formatNextDate(src.next_date)}</span>
+      </span>
       <span class="income-amount">£${src.amount.toFixed(2)}</span>
     `;
     row.addEventListener("click", () => openIncomeModal(profileId, src));
@@ -50,7 +45,7 @@ function openIncomeModal(profileId, existing) {
       <h3>${existing ? "Edit" : "Add"} income source</h3>
       <label>Name<input id="income-name" value="${existing ? escapeHtml(existing.name) : ""}"></label>
       <label>Amount (£)<input id="income-amount" type="number" step="0.01" value="${existing ? existing.amount : ""}"></label>
-      <label>Payday (day of month)<input id="income-day" type="number" min="1" max="31" value="${existing ? existing.pay_day : ""}"></label>
+      <div id="income-schedule-fields"></div>
       <div class="modal-actions">
         ${existing ? '<button class="danger-button" id="income-delete">Delete</button>' : ""}
         <button class="secondary-button" id="income-cancel">Cancel</button>
@@ -58,6 +53,8 @@ function openIncomeModal(profileId, existing) {
       </div>
     `,
     (body) => {
+      renderScheduleFields(body.querySelector("#income-schedule-fields"), existing ? existing.schedule : null);
+
       body.querySelector("#income-cancel").addEventListener("click", closeModal);
       if (existing) {
         body.querySelector("#income-delete").addEventListener("click", async () => {
@@ -70,7 +67,7 @@ function openIncomeModal(profileId, existing) {
         const data = {
           name: body.querySelector("#income-name").value.trim(),
           amount: parseFloat(body.querySelector("#income-amount").value),
-          pay_day: parseInt(body.querySelector("#income-day").value, 10),
+          schedule: readScheduleFields(body.querySelector("#income-schedule-fields")),
         };
         if (existing) {
           await api.updateIncome(profileId, existing.id, data);

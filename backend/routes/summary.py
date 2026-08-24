@@ -3,6 +3,7 @@ from datetime import date
 from flask import Blueprint, jsonify
 
 from backend import calculations as calc
+from backend import schedule as schedule_mod
 from backend.db import get_connection
 
 summary_bp = Blueprint("summary", __name__)
@@ -20,7 +21,8 @@ def get_summary(profile_id):
         "SELECT bucket, amount FROM line_items WHERE profile_id = ?", (profile_id,)
     ).fetchall()
     settings_row = conn.execute(
-        "SELECT reset_day FROM settings WHERE profile_id = ?", (profile_id,)
+        "SELECT schedule_type, schedule_day, weekday, week_ordinal, interval_weeks, anchor_date, "
+        "needs_pct, wants_pct, savings_pct FROM settings WHERE profile_id = ?", (profile_id,)
     ).fetchone()
     conn.close()
 
@@ -29,19 +31,28 @@ def get_summary(profile_id):
     income = calc.total_income(income_sources)
     used_amount = calc.used(line_items)
 
+    bucket_pcts = {
+        "needs": settings_row["needs_pct"],
+        "wants": settings_row["wants_pct"],
+        "savings": settings_row["savings_pct"],
+    }
+
     buckets = {}
     for bucket in BUCKETS:
-        target = calc.bucket_target(income, bucket)
+        target_pct = bucket_pcts[bucket]
+        target = calc.bucket_target(income, target_pct)
         actual = calc.bucket_actual(line_items, bucket)
         buckets[bucket] = {
             "target": round(target, 2),
+            "target_pct": target_pct,
             "actual": round(actual, 2),
             "pct": round(calc.bucket_actual_pct(actual, income), 4),
             "available": round(calc.available_to_spend(target, actual), 2),
         }
 
-    reset_day = settings_row["reset_day"]
-    remaining = calc.days_remaining(date.today(), reset_day)
+    reset_schedule = schedule_mod.schedule_from_row(settings_row)
+    next_reset = schedule_mod.next_occurrence(reset_schedule, date.today(), inclusive=False)
+    remaining = calc.days_remaining(date.today(), next_reset)
     wants_burn = calc.burn_rate(buckets["wants"]["available"], remaining)
 
     return jsonify({

@@ -36,6 +36,20 @@
           <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4 6.8 6.8 0 0 0 20 14.5z"></path>
         </svg>
       </button>
+      <button class="icon-button" id="calculator-toggle" aria-label="Burn rate calculator">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="2.5" width="16" height="19" rx="2.5"></rect>
+          <line x1="7" y1="6.5" x2="17" y2="6.5"></line>
+          <line x1="7" y1="11" x2="7" y2="11"></line>
+          <line x1="12" y1="11" x2="12" y2="11"></line>
+          <line x1="17" y1="11" x2="17" y2="11"></line>
+          <line x1="7" y1="15" x2="7" y2="15"></line>
+          <line x1="12" y1="15" x2="12" y2="15"></line>
+          <line x1="17" y1="15" x2="17" y2="15"></line>
+          <line x1="7" y1="19" x2="7" y2="19"></line>
+          <line x1="12" y1="19" x2="12" y2="19"></line>
+        </svg>
+      </button>
       <button class="icon-button" id="switch-profile" aria-label="Switch profile">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="8" cy="8" r="3"></circle>
@@ -56,15 +70,14 @@
   </header>
 
   <nav class="tabs">
-    <button id="nav-dashboard" class="active">Dashboard</button>
+    <button id="nav-dashboard" class="active">Notice Board</button>
     <button id="nav-budget">Budget</button>
     <button id="nav-savings">Savings</button>
     <button id="nav-investments">Investments</button>
   </nav>
 
   <main id="dashboard-view">
-    <section class="card summary-strip" id="summary-strip"></section>
-    <section class="card" id="burn-calc-card"></section>
+    <section class="notice-board" id="notice-board"></section>
   </main>
 
   <main id="budget-view" class="hidden">
@@ -88,7 +101,10 @@
   </main>
 
   <main id="settings-view" class="hidden">
-    <section class="card" id="settings-card"></section>
+    <section class="card" id="reset-cycle-card"></section>
+    <section class="card" id="budget-split-card"></section>
+    <section class="card" id="bucket-names-card"></section>
+    <section class="card" id="pin-lock-card"></section>
     <section class="card" id="import-export-card"></section>
     <section class="card danger-zone-card" id="danger-zone-card"></section>
   </main>

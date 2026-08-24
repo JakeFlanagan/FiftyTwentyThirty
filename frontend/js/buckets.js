@@ -1,147 +1,131 @@
 import * as api from "./api.js";
 import { notifyChange, escapeHtml } from "./state.js";
 import { openModal, closeModal } from "./modal.js";
+import { renderScheduleFields, readScheduleFields, describeSchedule, formatNextDate } from "./schedule.js";
 
-const BUCKET_CONFIG = {
-  needs: { label: "Needs", subtitle: "Bills and essentials", pct: 0.5 },
-  wants: { label: "Wants", subtitle: "Fun and flexible spending", pct: 0.3 },
-  savings: { label: "Savings", subtitle: "Building your future", pct: 0.2 },
+const BUCKET_SUBTITLES = {
+  needs: "Bills and essentials",
+  wants: "Fun and flexible spending",
+  savings: "Building your future",
 };
 
 export async function renderBuckets(profileId) {
-  const [summary, lineItems] = await Promise.all([api.getSummary(profileId), api.getLineItems(profileId)]);
+  const [summary, lineItems, settings] = await Promise.all([
+    api.getSummary(profileId),
+    api.getLineItems(profileId),
+    api.getSettings(profileId),
+  ]);
+  const labels = { needs: settings.needs_label, wants: settings.wants_label, savings: settings.savings_label };
 
-  renderSummaryStrip(summary);
-  renderBurnCalcCard(summary.wants_burn_rate);
+  renderSummaryStrip(summary, labels);
 
-  Object.keys(BUCKET_CONFIG).forEach((bucket) => {
+  Object.keys(BUCKET_SUBTITLES).forEach((bucket) => {
     renderBucketCard(
       profileId,
       bucket,
+      labels[bucket],
       summary.buckets[bucket],
       lineItems.filter((item) => item.bucket === bucket)
     );
   });
 }
 
-function renderSummaryStrip(summary) {
-  const container = document.getElementById("summary-strip");
+function renderSummaryStrip(summary, labels) {
+  const container = document.getElementById("income-summary-slot");
   const freeClass = summary.free < 0 ? "negative" : "";
   container.innerHTML = `
-    <div>
-      <div class="summary-headline ${freeClass}">£${summary.free.toFixed(2)} Unallocated</div>
-      <div class="summary-sub">£${summary.used.toFixed(2)} used of £${summary.total_income.toFixed(2)} income</div>
-    </div>
+    <div class="summary-headline ${freeClass}">£${summary.free.toFixed(2)} Unallocated</div>
+    <div class="summary-sub">£${summary.used.toFixed(2)} used of £${summary.total_income.toFixed(2)} income</div>
     <div class="summary-sub">
-      Needs ${(summary.buckets.needs.pct * 100).toFixed(0)}% &middot;
-      Wants ${(summary.buckets.wants.pct * 100).toFixed(0)}% &middot;
-      Savings ${(summary.buckets.savings.pct * 100).toFixed(0)}%
+      ${escapeHtml(labels.needs)} ${(summary.buckets.needs.pct * 100).toFixed(0)}% &middot;
+      ${escapeHtml(labels.wants)} ${(summary.buckets.wants.pct * 100).toFixed(0)}% &middot;
+      ${escapeHtml(labels.savings)} ${(summary.buckets.savings.pct * 100).toFixed(0)}%
     </div>
   `;
 }
 
-function progressColorClass(bucket, pct) {
+function savingsGoalReached(data) {
+  return data.target > 0 && data.actual >= data.target;
+}
+
+function progressColorClass(bucket, data) {
   if (bucket === "savings") {
-    if (pct >= 1) return "";
-    if (pct >= 0.9) return "amber";
-    return "red";
+    return savingsGoalReached(data) ? "" : "red";
   }
-  if (pct >= 1) return "red";
-  if (pct >= 0.9) return "amber";
+  if (data.available < 0) return "red";
+  if (data.available === 0) return "amber";
   return "";
 }
 
-function bucketFeedback(bucket, data, pct) {
+function spendLabel(bucket, data) {
   if (bucket === "savings") {
-    if (data.target > 0 && data.actual >= data.target) {
-      return { type: "green", text: "You've hit your savings goal!" };
+    if (savingsGoalReached(data)) {
+      const over = data.actual > data.target ? ` &middot; £${(data.actual - data.target).toFixed(2)} over` : "";
+      return { text: `£${data.actual.toFixed(2)} saved${over}`, tone: "positive" };
     }
-    return null;
+    return { text: `£${data.actual.toFixed(2)} saved &middot; £${data.available.toFixed(2)} left`, tone: "neutral" };
   }
-  const label = BUCKET_CONFIG[bucket].label;
   if (data.available < 0) {
-    return {
-      type: "red",
-      text: `You're £${Math.abs(data.available).toFixed(2)} over your ${label} budget this month`,
-    };
+    return { text: `£${data.actual.toFixed(2)} spent &middot; £${Math.abs(data.available).toFixed(2)} over`, tone: "negative" };
   }
-  if (pct >= 0.9) {
-    return { type: "amber", text: `You're getting close to your ${label} budget` };
-  }
-  return null;
+  return { text: `£${data.actual.toFixed(2)} spent &middot; £${data.available.toFixed(2)} left`, tone: "neutral" };
 }
 
-function renderBucketCard(profileId, bucket, data, items) {
+function renderBucketCard(profileId, bucket, label, data, items) {
   const container = document.getElementById(`bucket-${bucket}`);
-  const config = BUCKET_CONFIG[bucket];
+  const subtitle = BUCKET_SUBTITLES[bucket];
   const pct = data.target > 0 ? data.actual / data.target : 0;
-  const colorClass = progressColorClass(bucket, pct);
-  const feedback = bucketFeedback(bucket, data, pct);
-  const availableClass = data.available < 0 ? "negative" : "";
+  const colorClass = progressColorClass(bucket, data);
+  const spend = spendLabel(bucket, data);
 
   container.innerHTML = `
-    <h2>${config.label}</h2>
-    <div class="bucket-meta">${config.subtitle} &middot; target £${data.target.toFixed(2)} (${Math.round(config.pct * 100)}% of income)</div>
+    <h2>${escapeHtml(label)}</h2>
+    <div class="bucket-meta">${subtitle} &middot; target £${data.target.toFixed(2)} (${Math.round(data.target_pct * 100)}% of income)</div>
     <div class="progress-track"><div class="progress-fill ${colorClass}" style="width: ${Math.min(pct * 100, 100)}%"></div></div>
-    ${feedback ? `<div class="feedback-banner ${feedback.type}">${feedback.text}</div>` : ""}
-    <div class="available-headline ${availableClass}">£${data.available.toFixed(2)} available to spend</div>
+    <div class="spend-label ${spend.tone}">${spend.text}</div>
     <div class="line-item-list" id="line-items-${bucket}"></div>
-    <button class="add-button" id="add-item-${bucket}">+ Add ${config.label.toLowerCase()} item</button>
   `;
 
   const list = container.querySelector(`#line-items-${bucket}`);
-  items.forEach((item) => list.appendChild(renderLineItemRow(profileId, bucket, item)));
-
-  container.querySelector(`#add-item-${bucket}`).addEventListener("click", () => openLineItemModal(profileId, bucket, null));
-}
-
-function renderBurnCalcCard(burnRate) {
-  const container = document.getElementById("burn-calc-card");
-  container.innerHTML = `
-    <h2>Calculator - Burn Rate</h2>
-    <div class="burn-calc">
-      <label>Spending money left (£)<input type="number" step="0.01" min="0" id="burn-calc-input" placeholder="0.00"></label>
-      <div class="burn-rate">
-        <div><span id="burn-calc-daily">£0.00</span><small>per day</small></div>
-        <div><span id="burn-calc-weekly">£0.00</span><small>per week</small></div>
-        <div><span>${burnRate.days_remaining}</span><small>days left</small></div>
-      </div>
-    </div>
+  const totalRow = document.createElement("div");
+  totalRow.className = "line-item line-item-total";
+  totalRow.innerHTML = `
+    <span class="line-item-name">Total</span>
+    <span class="line-item-amount">£${data.actual.toFixed(2)}</span>
   `;
+  list.appendChild(totalRow);
 
-  const input = container.querySelector("#burn-calc-input");
-  const dailyEl = container.querySelector("#burn-calc-daily");
-  const weeklyEl = container.querySelector("#burn-calc-weekly");
-  input.addEventListener("input", () => {
-    const amount = parseFloat(input.value);
-    if (!amount || amount <= 0 || burnRate.days_remaining <= 0) {
-      dailyEl.textContent = "£0.00";
-      weeklyEl.textContent = "£0.00";
-      return;
-    }
-    const daily = amount / burnRate.days_remaining;
-    const weekly = Math.min(daily * 7, amount);
-    dailyEl.textContent = `£${daily.toFixed(2)}`;
-    weeklyEl.textContent = `£${weekly.toFixed(2)}`;
-  });
+  const addButton = document.createElement("button");
+  addButton.className = "add-button";
+  addButton.textContent = `+ Add ${label.toLowerCase()} item`;
+  addButton.addEventListener("click", () => openLineItemModal(profileId, bucket, label, null));
+  list.appendChild(addButton);
+
+  items.forEach((item) => list.appendChild(renderLineItemRow(profileId, bucket, label, item)));
 }
 
-function renderLineItemRow(profileId, bucket, item) {
+function renderLineItemRow(profileId, bucket, label, item) {
   const row = document.createElement("div");
   row.className = `line-item ${item.status}`;
+  const showSchedule = bucket !== "savings" && item.schedule.type !== "none";
   row.innerHTML = `
-    <span class="line-item-name">${escapeHtml(item.name)}</span>
+    <span class="line-item-name">
+      ${escapeHtml(item.name)}
+      ${showSchedule ? `<span class="item-schedule">${describeSchedule(item.schedule)}</span>` : ""}
+      ${showSchedule ? `<span class="item-next">Next: ${formatNextDate(item.next_date)}</span>` : ""}
+    </span>
     <span class="line-item-amount">£${item.amount.toFixed(2)}</span>
   `;
-  row.addEventListener("click", () => openLineItemModal(profileId, bucket, item));
+  row.addEventListener("click", () => openLineItemModal(profileId, bucket, label, item));
   return row;
 }
 
-function openLineItemModal(profileId, bucket, existing) {
+function openLineItemModal(profileId, bucket, label, existing) {
   const status = existing ? existing.status : "normal";
+  const isSavings = bucket === "savings";
   openModal(
     `
-      <h3>${existing ? "Edit" : "Add"} ${BUCKET_CONFIG[bucket].label.toLowerCase()} item</h3>
+      <h3>${existing ? "Edit" : "Add"} ${label.toLowerCase()} item</h3>
       <label>Name<input id="item-name" value="${existing ? escapeHtml(existing.name) : ""}"></label>
       <label>Amount (£)<input id="item-amount" type="number" step="0.01" value="${existing ? existing.amount : ""}"></label>
       <label>Status
@@ -151,6 +135,13 @@ function openLineItemModal(profileId, bucket, existing) {
           <option value="urgent" ${status === "urgent" ? "selected" : ""}>Urgent</option>
         </select>
       </label>
+      ${isSavings ? "" : `
+        <div id="item-schedule-fields"></div>
+        <label class="pin-toggle-row hidden" id="item-board-toggle">
+          <input type="checkbox" id="item-show-on-board" ${existing && existing.show_on_board ? "checked" : ""}>
+          Show on Notice Board
+        </label>
+      `}
       <div class="modal-actions">
         ${existing ? '<button class="danger-button" id="item-delete">Delete</button>' : ""}
         <button class="secondary-button" id="item-cancel">Cancel</button>
@@ -158,6 +149,16 @@ function openLineItemModal(profileId, bucket, existing) {
       </div>
     `,
     (body) => {
+      let boardToggle = null;
+      if (!isSavings) {
+        renderScheduleFields(body.querySelector("#item-schedule-fields"), existing ? existing.schedule : null, { allowNone: true });
+        boardToggle = body.querySelector("#item-board-toggle");
+        const schedTypeSelect = body.querySelector("#sched-type");
+        const syncBoardToggle = () => boardToggle.classList.toggle("hidden", schedTypeSelect.value !== "none");
+        syncBoardToggle();
+        schedTypeSelect.addEventListener("change", syncBoardToggle);
+      }
+
       body.querySelector("#item-cancel").addEventListener("click", closeModal);
       if (existing) {
         body.querySelector("#item-delete").addEventListener("click", async () => {
@@ -172,6 +173,8 @@ function openLineItemModal(profileId, bucket, existing) {
           name: body.querySelector("#item-name").value.trim(),
           amount: parseFloat(body.querySelector("#item-amount").value),
           status: body.querySelector("#item-status").value,
+          schedule: isSavings ? { type: "none" } : readScheduleFields(body.querySelector("#item-schedule-fields")),
+          show_on_board: isSavings ? false : body.querySelector("#item-show-on-board").checked,
         };
         if (existing) {
           await api.updateLineItem(profileId, existing.id, data);

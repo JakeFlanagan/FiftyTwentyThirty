@@ -11,10 +11,14 @@ def test_create_and_list_line_items(client):
     assert resp.status_code == 201
     created = resp.get_json()
     assert created["bucket"] == "needs"
+    assert created["schedule"]["type"] == "none"
+    assert created["next_date"] is None
 
     rows = client.get(f"/api/profiles/{pid}/line_items").get_json()
     assert len(rows) == 1
     assert rows[0]["name"] == "Rent"
+    assert "schedule" in rows[0]
+    assert "next_date" in rows[0]
 
 
 def test_create_line_item_defaults_status_to_normal(client):
@@ -24,6 +28,61 @@ def test_create_line_item_defaults_status_to_normal(client):
         json={"bucket": "wants", "name": "Monthly Food", "amount": 400.00},
     )
     assert resp.get_json()["status"] == "normal"
+
+
+def test_create_line_item_defaults_schedule_to_none_when_omitted(client):
+    pid = _profile_id(client)
+    resp = client.post(
+        f"/api/profiles/{pid}/line_items",
+        json={"bucket": "wants", "name": "Monthly Food", "amount": 400.00},
+    )
+    assert resp.get_json()["schedule"] == {
+        "type": "none", "day": None, "weekday": None,
+        "week_ordinal": None, "interval_weeks": None, "anchor_date": None,
+    }
+    assert resp.get_json()["next_date"] is None
+    assert resp.get_json()["show_on_board"] is False
+
+
+def test_create_line_item_accepts_custom_schedule(client):
+    pid = _profile_id(client)
+    resp = client.post(
+        f"/api/profiles/{pid}/line_items",
+        json={
+            "bucket": "needs", "name": "Rent", "amount": 900.00,
+            "schedule": {"type": "weekday_ordinal", "weekday": 0, "week_ordinal": 1},
+        },
+    )
+    body = resp.get_json()
+    assert body["schedule"] == {
+        "type": "weekday_ordinal", "day": None, "weekday": 0,
+        "week_ordinal": 1, "interval_weeks": None, "anchor_date": None,
+    }
+    assert body["next_date"] is not None
+
+
+def test_create_line_item_can_set_show_on_board(client):
+    pid = _profile_id(client)
+    resp = client.post(
+        f"/api/profiles/{pid}/line_items",
+        json={"bucket": "wants", "name": "Misc want", "amount": 20.00, "show_on_board": True},
+    )
+    assert resp.get_json()["show_on_board"] is True
+
+
+def test_savings_bucket_ignores_schedule_and_show_on_board(client):
+    pid = _profile_id(client)
+    resp = client.post(
+        f"/api/profiles/{pid}/line_items",
+        json={
+            "bucket": "savings", "name": "Emergency fund", "amount": 200.00,
+            "schedule": {"type": "monthday", "day": 5}, "show_on_board": True,
+        },
+    )
+    body = resp.get_json()
+    assert body["schedule"]["type"] == "none"
+    assert body["next_date"] is None
+    assert body["show_on_board"] is False
 
 
 def test_update_line_item(client):

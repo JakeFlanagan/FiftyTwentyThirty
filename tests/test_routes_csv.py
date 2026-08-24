@@ -54,7 +54,7 @@ def test_commit_append_writes_rows(client):
 
 def test_commit_replace_wipes_existing_data_first(client):
     pid = _profile_id(client)
-    client.post(f"/api/profiles/{pid}/income", json={"name": "Old", "amount": 1, "pay_day": 1})
+    client.post(f"/api/profiles/{pid}/income", json={"name": "Old", "amount": 1, "schedule": {"type": "monthday", "day": 1}})
     client.post(
         f"/api/profiles/{pid}/csv/commit?mode=replace", data=EXAMPLE_CSV_BODY, content_type="text/csv"
     )
@@ -73,7 +73,7 @@ def test_commit_rejects_when_any_row_has_errors(client):
 
 def test_export_then_replace_import_round_trip(client):
     pid = _profile_id(client)
-    client.post(f"/api/profiles/{pid}/income", json={"name": "Salary", "amount": 2500.00, "pay_day": 3})
+    client.post(f"/api/profiles/{pid}/income", json={"name": "Salary", "amount": 2500.00, "schedule": {"type": "monthday", "day": 3}})
     client.post(
         f"/api/profiles/{pid}/line_items",
         json={"bucket": "needs", "name": "Rent", "amount": 900.00, "status": "normal"},

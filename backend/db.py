@@ -4,6 +4,27 @@ from pathlib import Path
 
 SCHEMA_PATH = Path(__file__).parent / "schema.sql"
 
+_NEW_SCHEDULE_COLUMNS = [
+    ("schedule_type", "TEXT NOT NULL DEFAULT 'monthday'"),
+    ("schedule_day", "INTEGER"),
+    ("weekday", "INTEGER"),
+    ("week_ordinal", "INTEGER"),
+    ("interval_weeks", "INTEGER"),
+    ("anchor_date", "TEXT"),
+]
+
+_BUCKET_PCT_COLUMNS = [
+    ("needs_pct", "REAL NOT NULL DEFAULT 0.5"),
+    ("wants_pct", "REAL NOT NULL DEFAULT 0.3"),
+    ("savings_pct", "REAL NOT NULL DEFAULT 0.2"),
+]
+
+_BUCKET_LABEL_COLUMNS = [
+    ("needs_label", "TEXT NOT NULL DEFAULT 'Needs'"),
+    ("wants_label", "TEXT NOT NULL DEFAULT 'Wants'"),
+    ("savings_label", "TEXT NOT NULL DEFAULT 'Savings'"),
+]
+
 
 def _db_path():
     default = Path(__file__).resolve().parent.parent / "data" / "budget.db"
@@ -19,9 +40,93 @@ def get_connection():
     return conn
 
 
+def _column_names(conn, table):
+    return {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def _migrate(conn):
+    # Old columns (pay_day/reset_day) were NOT NULL; a plain RENAME COLUMN would
+    # carry that constraint forward and reject non-monthday schedules (which
+    # leave schedule_day NULL). Rebuild the table instead so it matches
+    # schema.sql's (nullable) definition exactly.
+    income_cols = _column_names(conn, "income_sources")
+    if "pay_day" in income_cols:
+        conn.executescript(
+            """
+            ALTER TABLE income_sources RENAME TO income_sources_old;
+            CREATE TABLE income_sources (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                profile_id INTEGER NOT NULL REFERENCES profiles(id),
+                name TEXT NOT NULL,
+                amount REAL NOT NULL,
+                schedule_type TEXT NOT NULL DEFAULT 'monthday',
+                schedule_day INTEGER,
+                weekday INTEGER,
+                week_ordinal INTEGER,
+                interval_weeks INTEGER,
+                anchor_date TEXT
+            );
+            INSERT INTO income_sources (id, profile_id, name, amount, schedule_type, schedule_day)
+                SELECT id, profile_id, name, amount, 'monthday', pay_day FROM income_sources_old;
+            DROP TABLE income_sources_old;
+            """
+        )
+    else:
+        for col, ddl in _NEW_SCHEDULE_COLUMNS:
+            if col not in income_cols:
+                conn.execute(f"ALTER TABLE income_sources ADD COLUMN {col} {ddl}")
+
+    settings_cols = _column_names(conn, "settings")
+    if "reset_day" in settings_cols:
+        conn.executescript(
+            """
+            ALTER TABLE settings RENAME TO settings_old;
+            CREATE TABLE settings (
+                profile_id INTEGER PRIMARY KEY REFERENCES profiles(id),
+                schedule_type TEXT NOT NULL DEFAULT 'monthday',
+                schedule_day INTEGER,
+                weekday INTEGER,
+                week_ordinal INTEGER,
+                interval_weeks INTEGER,
+                anchor_date TEXT,
+                theme TEXT NOT NULL DEFAULT 'light',
+                pin_hash TEXT,
+                pin_enabled INTEGER NOT NULL DEFAULT 0,
+                needs_pct REAL NOT NULL DEFAULT 0.5,
+                wants_pct REAL NOT NULL DEFAULT 0.3,
+                savings_pct REAL NOT NULL DEFAULT 0.2,
+                needs_label TEXT NOT NULL DEFAULT 'Needs',
+                wants_label TEXT NOT NULL DEFAULT 'Wants',
+                savings_label TEXT NOT NULL DEFAULT 'Savings'
+            );
+            INSERT INTO settings (profile_id, schedule_type, schedule_day, theme)
+                SELECT profile_id, 'monthday', reset_day, theme FROM settings_old;
+            DROP TABLE settings_old;
+            """
+        )
+    else:
+        for col, ddl in _NEW_SCHEDULE_COLUMNS + _BUCKET_PCT_COLUMNS + _BUCKET_LABEL_COLUMNS + [
+            ("pin_hash", "TEXT"),
+            ("pin_enabled", "INTEGER NOT NULL DEFAULT 0"),
+        ]:
+            if col not in settings_cols:
+                conn.execute(f"ALTER TABLE settings ADD COLUMN {col} {ddl}")
+
+    line_item_cols = _column_names(conn, "line_items")
+    for col, ddl in _NEW_SCHEDULE_COLUMNS + [("show_on_board", "INTEGER NOT NULL DEFAULT 0")]:
+        if col not in line_item_cols:
+            conn.execute(f"ALTER TABLE line_items ADD COLUMN {col} {ddl}")
+    # Existing rows predate schedule_day and have no sensible value to rename
+    # from (unlike income_sources/settings, line_items never had a day
+    # column), so backfill the monthday default explicitly.
+    conn.execute("UPDATE line_items SET schedule_day = 1 WHERE schedule_type = 'monthday' AND schedule_day IS NULL")
+    conn.commit()
+
+
 def init_db():
     conn = get_connection()
     with open(SCHEMA_PATH) as f:
         conn.executescript(f.read())
     conn.commit()
+    _migrate(conn)
     conn.close()

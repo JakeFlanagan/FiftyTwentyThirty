@@ -1,46 +1,69 @@
+from datetime import date
+
 from flask import Blueprint, jsonify, request
 
 from backend.db import get_connection
+from backend import schedule as sched_mod
 
 income_bp = Blueprint("income", __name__)
+
+_COLUMNS = "id, name, amount, schedule_type, schedule_day, weekday, week_ordinal, interval_weeks, anchor_date"
+
+
+def _serialize(row):
+    sched = sched_mod.schedule_from_row(row)
+    next_date = sched_mod.next_occurrence(sched, date.today(), inclusive=True)
+    return {
+        "id": row["id"], "name": row["name"], "amount": row["amount"],
+        "schedule": sched, "next_date": next_date.isoformat(),
+    }
 
 
 @income_bp.route("/api/profiles/<int:profile_id>/income", methods=["GET"])
 def list_income(profile_id):
     conn = get_connection()
     rows = conn.execute(
-        "SELECT id, name, amount, pay_day FROM income_sources WHERE profile_id = ? ORDER BY pay_day",
-        (profile_id,),
+        f"SELECT {_COLUMNS} FROM income_sources WHERE profile_id = ? ORDER BY id", (profile_id,)
     ).fetchall()
     conn.close()
-    return jsonify([dict(row) for row in rows])
+    result = [_serialize(row) for row in rows]
+    result.sort(key=lambda r: r["next_date"])
+    return jsonify(result)
 
 
 @income_bp.route("/api/profiles/<int:profile_id>/income", methods=["POST"])
 def create_income(profile_id):
     data = request.get_json()
+    sched = sched_mod.normalize_schedule(data["schedule"])
     conn = get_connection()
     cursor = conn.execute(
-        "INSERT INTO income_sources (profile_id, name, amount, pay_day) VALUES (?, ?, ?, ?)",
-        (profile_id, data["name"], data["amount"], data["pay_day"]),
+        "INSERT INTO income_sources (profile_id, name, amount, schedule_type, schedule_day, weekday, week_ordinal, interval_weeks, anchor_date) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (profile_id, data["name"], data["amount"], sched["type"], sched["day"], sched["weekday"],
+         sched["week_ordinal"], sched["interval_weeks"], sched["anchor_date"]),
     )
     conn.commit()
     new_id = cursor.lastrowid
+    row = conn.execute(f"SELECT {_COLUMNS} FROM income_sources WHERE id = ?", (new_id,)).fetchone()
     conn.close()
-    return jsonify({"id": new_id, "name": data["name"], "amount": data["amount"], "pay_day": data["pay_day"]}), 201
+    return jsonify(_serialize(row)), 201
 
 
 @income_bp.route("/api/profiles/<int:profile_id>/income/<int:income_id>", methods=["PUT"])
 def update_income(profile_id, income_id):
     data = request.get_json()
+    sched = sched_mod.normalize_schedule(data["schedule"])
     conn = get_connection()
     conn.execute(
-        "UPDATE income_sources SET name = ?, amount = ?, pay_day = ? WHERE id = ? AND profile_id = ?",
-        (data["name"], data["amount"], data["pay_day"], income_id, profile_id),
+        "UPDATE income_sources SET name = ?, amount = ?, schedule_type = ?, schedule_day = ?, weekday = ?, "
+        "week_ordinal = ?, interval_weeks = ?, anchor_date = ? WHERE id = ? AND profile_id = ?",
+        (data["name"], data["amount"], sched["type"], sched["day"], sched["weekday"],
+         sched["week_ordinal"], sched["interval_weeks"], sched["anchor_date"], income_id, profile_id),
     )
     conn.commit()
+    row = conn.execute(f"SELECT {_COLUMNS} FROM income_sources WHERE id = ?", (income_id,)).fetchone()
     conn.close()
-    return jsonify({"id": income_id, "name": data["name"], "amount": data["amount"], "pay_day": data["pay_day"]})
+    return jsonify(_serialize(row))
 
 
 @income_bp.route("/api/profiles/<int:profile_id>/income/<int:income_id>", methods=["DELETE"])

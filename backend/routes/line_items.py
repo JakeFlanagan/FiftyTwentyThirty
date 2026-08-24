@@ -1,54 +1,91 @@
+from datetime import date
+
 from flask import Blueprint, jsonify, request
 
 from backend.db import get_connection
+from backend import schedule as sched_mod
 
 line_items_bp = Blueprint("line_items", __name__)
+
+_COLUMNS = (
+    "id, bucket, name, amount, status, schedule_type, schedule_day, "
+    "weekday, week_ordinal, interval_weeks, anchor_date, show_on_board"
+)
+_DEFAULT_SCHEDULE = {"type": "none"}
+
+
+def _serialize(row):
+    sched = sched_mod.schedule_from_row(row)
+    if sched["type"] == "none":
+        next_date = None
+    else:
+        next_date = sched_mod.next_occurrence(sched, date.today(), inclusive=True).isoformat()
+    return {
+        "id": row["id"], "bucket": row["bucket"], "name": row["name"], "amount": row["amount"],
+        "status": row["status"], "schedule": sched, "next_date": next_date,
+        "show_on_board": bool(row["show_on_board"]),
+    }
+
+
+def _resolve_schedule_and_board(data):
+    # Savings are assignments, not bills/purchases - they never carry a due
+    # date or appear on the notice board, regardless of what's submitted.
+    if data["bucket"] == "savings":
+        return sched_mod.normalize_schedule(_DEFAULT_SCHEDULE), 0
+    sched = sched_mod.normalize_schedule(data.get("schedule") or _DEFAULT_SCHEDULE)
+    show_on_board = 1 if data.get("show_on_board") else 0
+    return sched, show_on_board
 
 
 @line_items_bp.route("/api/profiles/<int:profile_id>/line_items", methods=["GET"])
 def list_line_items(profile_id):
     conn = get_connection()
     rows = conn.execute(
-        "SELECT id, bucket, name, amount, status FROM line_items WHERE profile_id = ? ORDER BY bucket, id",
-        (profile_id,),
+        f"SELECT {_COLUMNS} FROM line_items WHERE profile_id = ? ORDER BY bucket, id", (profile_id,)
     ).fetchall()
     conn.close()
-    return jsonify([dict(row) for row in rows])
+    return jsonify([_serialize(row) for row in rows])
 
 
 @line_items_bp.route("/api/profiles/<int:profile_id>/line_items", methods=["POST"])
 def create_line_item(profile_id):
     data = request.get_json()
     status = data.get("status", "normal")
+    sched, show_on_board = _resolve_schedule_and_board(data)
     conn = get_connection()
     cursor = conn.execute(
-        "INSERT INTO line_items (profile_id, bucket, name, amount, status) VALUES (?, ?, ?, ?, ?)",
-        (profile_id, data["bucket"], data["name"], data["amount"], status),
+        "INSERT INTO line_items (profile_id, bucket, name, amount, status, schedule_type, schedule_day, "
+        "weekday, week_ordinal, interval_weeks, anchor_date, show_on_board) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (profile_id, data["bucket"], data["name"], data["amount"], status,
+         sched["type"], sched["day"], sched["weekday"], sched["week_ordinal"],
+         sched["interval_weeks"], sched["anchor_date"], show_on_board),
     )
     conn.commit()
     new_id = cursor.lastrowid
+    row = conn.execute(f"SELECT {_COLUMNS} FROM line_items WHERE id = ?", (new_id,)).fetchone()
     conn.close()
-    return jsonify({
-        "id": new_id, "bucket": data["bucket"], "name": data["name"],
-        "amount": data["amount"], "status": status,
-    }), 201
+    return jsonify(_serialize(row)), 201
 
 
 @line_items_bp.route("/api/profiles/<int:profile_id>/line_items/<int:item_id>", methods=["PUT"])
 def update_line_item(profile_id, item_id):
     data = request.get_json()
     status = data.get("status", "normal")
+    sched, show_on_board = _resolve_schedule_and_board(data)
     conn = get_connection()
     conn.execute(
-        "UPDATE line_items SET bucket = ?, name = ?, amount = ?, status = ? WHERE id = ? AND profile_id = ?",
-        (data["bucket"], data["name"], data["amount"], status, item_id, profile_id),
+        "UPDATE line_items SET bucket = ?, name = ?, amount = ?, status = ?, schedule_type = ?, "
+        "schedule_day = ?, weekday = ?, week_ordinal = ?, interval_weeks = ?, anchor_date = ?, "
+        "show_on_board = ? WHERE id = ? AND profile_id = ?",
+        (data["bucket"], data["name"], data["amount"], status,
+         sched["type"], sched["day"], sched["weekday"], sched["week_ordinal"],
+         sched["interval_weeks"], sched["anchor_date"], show_on_board, item_id, profile_id),
     )
     conn.commit()
+    row = conn.execute(f"SELECT {_COLUMNS} FROM line_items WHERE id = ?", (item_id,)).fetchone()
     conn.close()
-    return jsonify({
-        "id": item_id, "bucket": data["bucket"], "name": data["name"],
-        "amount": data["amount"], "status": status,
-    })
+    return jsonify(_serialize(row))
 
 
 @line_items_bp.route("/api/profiles/<int:profile_id>/line_items/<int:item_id>", methods=["DELETE"])

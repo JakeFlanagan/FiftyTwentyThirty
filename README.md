@@ -5,16 +5,39 @@ bills, wants, and savings as line items under three buckets and tracks savings p
 separately. This is a planner, not a transaction ledger: no history, no receipts,
 current-month plan only.
 
+## Features
+
+- **Recurring schedules** - income sources and needs/wants line items can repeat on a day of
+  month, an Nth or last weekday of month, every N weeks from an anchor date, or carry no due
+  date at all. Each shows its next occurrence at a glance. Savings items are assignments, not
+  bills, so they never carry a schedule.
+- **Notice board** - the first tab. Pins every income payday plus any needs/wants item due
+  before the next reset date, soonest first. Items with no due date can still show up permanently
+  via a "Show on Notice Board" checkbox.
+- **Configurable budget split** - the needs/wants/savings percentages default to 50/30/20 but
+  are adjustable per profile under Settings, and the three bucket names can be renamed too
+  (e.g. "Bills" and "Spending" instead of "Needs" and "Wants").
+- **Burn rate calculator** - the calculator icon in the header, usable from any screen.
+- **PIN lock** - optional 6-digit PIN per profile, set at creation or later under Settings (see
+  below).
+
 ## Running it
 
 ```bash
 docker compose up -d
 ```
 
-Open `http://localhost:5000`. No login, pick a profile on the profile picker screen, or add
-one with the **+** button if none exist yet; the choice is remembered in your browser. There's
-no authentication, so only run this on a trusted LAN. Each profile has its own **Delete this
-profile** button under Settings if you want to remove one later.
+Open `http://localhost:5000`. Pick a profile on the profile picker screen, or add one with the
+**+** button if none exist yet; the choice is remembered in your browser. Each profile can
+optionally require a 6-digit PIN (set it when creating the profile, or later under Settings) -
+this is a privacy screen for the UI, not real authentication, so only run this on a trusted LAN.
+If a PIN is forgotten, the "Forgot PIN?" link on the lock screen accepts the `PIN_RESET_KEY`
+set below to clear it. Each profile has its own **Delete this profile** button under Settings
+if you want to remove one later.
+
+Set `PIN_RESET_KEY` in `docker-compose.yml` to your own secret before exposing this beyond your
+own machine; without it, the "Forgot PIN?" flow is disabled and a forgotten PIN can only be
+cleared by editing `./data/budget.db` directly.
 
 Data lives in `./data/budget.db` on the host, bind-mounted into the container. `docker compose
 down` does not touch that directory; deleting `./data` would, if you ever want a clean slate.

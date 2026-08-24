@@ -34,12 +34,13 @@ def commit_csv(profile_id):
     for row in parsed:
         if row["type"] == "income":
             conn.execute(
-                "INSERT INTO income_sources (profile_id, name, amount, pay_day) VALUES (?, ?, ?, ?)",
+                "INSERT INTO income_sources (profile_id, name, amount, schedule_type, schedule_day) VALUES (?, ?, ?, 'monthday', ?)",
                 (profile_id, row["name"], row["amount"], row["pay_day"]),
             )
         elif row["type"] == "line_item":
             conn.execute(
-                "INSERT INTO line_items (profile_id, bucket, name, amount, status) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO line_items (profile_id, bucket, name, amount, status, schedule_type) "
+                "VALUES (?, ?, ?, ?, ?, 'none')",
                 (profile_id, row["bucket"], row["name"], row["amount"], row["status"]),
             )
         elif row["type"] == "pot":
@@ -62,7 +63,7 @@ def commit_csv(profile_id):
 def export_csv(profile_id):
     conn = get_connection()
     income_sources = [dict(r) for r in conn.execute(
-        "SELECT name, amount, pay_day FROM income_sources WHERE profile_id = ?", (profile_id,)
+        "SELECT name, amount, schedule_day AS pay_day FROM income_sources WHERE profile_id = ?", (profile_id,)
     ).fetchall()]
     line_items = [dict(r) for r in conn.execute(
         "SELECT bucket, name, amount, status FROM line_items WHERE profile_id = ?", (profile_id,)

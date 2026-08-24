@@ -6,6 +6,8 @@ services:
       - "5000:5000"
     volumes:
       - ./data:/data
+    environment:
+      PIN_RESET_KEY: change-this-to-your-own-secret
     restart: unless-stopped
 
 networks:

@@ -8,9 +8,12 @@ profiles_bp = Blueprint("profiles", __name__)
 @profiles_bp.route("/api/profiles", methods=["GET"])
 def list_profiles():
     conn = get_connection()
-    rows = conn.execute("SELECT id, name FROM profiles ORDER BY id").fetchall()
+    rows = conn.execute(
+        "SELECT p.id, p.name, COALESCE(s.pin_enabled, 0) AS pin_enabled "
+        "FROM profiles p LEFT JOIN settings s ON s.profile_id = p.id ORDER BY p.id"
+    ).fetchall()
     conn.close()
-    return jsonify([dict(row) for row in rows])
+    return jsonify([{"id": r["id"], "name": r["name"], "pin_enabled": bool(r["pin_enabled"])} for r in rows])
 
 
 @profiles_bp.route("/api/profiles", methods=["POST"])
@@ -29,7 +32,7 @@ def create_profile():
     cursor = conn.execute("INSERT INTO profiles (name) VALUES (?)", (name,))
     profile_id = cursor.lastrowid
     conn.execute(
-        "INSERT INTO settings (profile_id, reset_day, theme) VALUES (?, 3, 'light')",
+        "INSERT INTO settings (profile_id, schedule_day, theme) VALUES (?, 3, 'light')",
         (profile_id,),
     )
     conn.execute(

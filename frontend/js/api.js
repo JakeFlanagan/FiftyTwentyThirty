@@ -27,8 +27,16 @@ export function getSettings(profileId) {
   return request(`/api/profiles/${profileId}/settings`);
 }
 
-export function updateSettings(profileId, data) {
-  return request(`/api/profiles/${profileId}/settings`, { method: "PUT", body: JSON.stringify(data) });
+export function updateSchedule(profileId, schedule) {
+  return request(`/api/profiles/${profileId}/settings/schedule`, { method: "PUT", body: JSON.stringify({ schedule }) });
+}
+
+export function updateBucketPercentages(profileId, pcts) {
+  return request(`/api/profiles/${profileId}/settings/percentages`, { method: "PUT", body: JSON.stringify(pcts) });
+}
+
+export function updateBucketLabels(profileId, labels) {
+  return request(`/api/profiles/${profileId}/settings/labels`, { method: "PUT", body: JSON.stringify(labels) });
 }
 
 export function getIncome(profileId) {
@@ -45,6 +53,22 @@ export function updateIncome(profileId, id, data) {
 
 export function deleteIncome(profileId, id) {
   return request(`/api/profiles/${profileId}/income/${id}`, { method: "DELETE" });
+}
+
+export function setPin(profileId, pin) {
+  return request(`/api/profiles/${profileId}/pin`, { method: "POST", body: JSON.stringify({ pin }) });
+}
+
+export function clearPin(profileId) {
+  return request(`/api/profiles/${profileId}/pin`, { method: "DELETE" });
+}
+
+export function verifyPin(profileId, pin) {
+  return request(`/api/profiles/${profileId}/pin/verify`, { method: "POST", body: JSON.stringify({ pin }) });
+}
+
+export function resetPin(profileId, resetKey) {
+  return request(`/api/profiles/${profileId}/pin/reset`, { method: "POST", body: JSON.stringify({ reset_key: resetKey }) });
 }
 
 export function getLineItems(profileId) {

@@ -25,18 +25,17 @@ function renderPotTile(profileId, pot) {
   const balanceClass = pot.balance < 0 ? "negative" : pot.target && pot.balance > pot.target ? "amber" : "";
   const pct = pot.target ? Math.max(0, Math.min((pot.balance / pot.target) * 100, 100)) : 0;
   const barClass = pot.balance < 0 ? "red" : pot.target && pot.balance > pot.target ? "amber" : "";
+  const meta = pot.target
+    ? `£${pot.balance.toFixed(2)} / £${pot.target.toFixed(2)}`
+    : "No target set";
 
   tile.innerHTML = `
     <div class="pot-name">${escapeHtml(pot.name)}</div>
     <div class="pot-balance ${balanceClass}">£${pot.balance.toFixed(2)}</div>
-    ${
-      pot.target
-        ? `
+    <div class="pot-progress-area">
       <div class="progress-track"><div class="progress-fill ${barClass}" style="width: ${pct}%"></div></div>
-      <div class="bucket-meta">£${pot.balance.toFixed(2)} / £${pot.target.toFixed(2)}</div>
-    `
-        : ""
-    }
+      <div class="pot-meta ${pot.target ? "" : "pot-meta-hidden"}">${meta}</div>
+    </div>
   `;
 
   tile.addEventListener("click", () => openPotModal(profileId, pot));
