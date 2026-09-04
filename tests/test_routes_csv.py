@@ -59,7 +59,7 @@ def test_commit_replace_wipes_existing_data_first(client):
         f"/api/profiles/{pid}/csv/commit?mode=replace", data=EXAMPLE_CSV_BODY, content_type="text/csv"
     )
     income = client.get(f"/api/profiles/{pid}/income").get_json()
-    assert [i["name"] for i in income] == ["Salary", "Bonus"]
+    assert sorted(i["name"] for i in income) == ["Bonus", "Salary"]
 
 
 def test_commit_rejects_when_any_row_has_errors(client):

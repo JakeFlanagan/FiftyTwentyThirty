@@ -27,7 +27,7 @@ def list_income(profile_id):
     ).fetchall()
     conn.close()
     result = [_serialize(row) for row in rows]
-    result.sort(key=lambda r: r["next_date"])
+    result.sort(key=lambda r: (r["next_date"], r["name"].lower()))
     return jsonify(result)
 
 

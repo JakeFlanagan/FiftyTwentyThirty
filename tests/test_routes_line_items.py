@@ -112,3 +112,22 @@ def test_delete_line_item(client):
     resp = client.delete(f"/api/profiles/{pid}/line_items/{created['id']}")
     assert resp.status_code == 204
     assert client.get(f"/api/profiles/{pid}/line_items").get_json() == []
+
+
+def test_list_line_items_orders_by_due_date_then_undated_alphabetically(client):
+    pid = _profile_id(client)
+
+    def future(anchor):
+        return {"type": "interval_weeks", "interval_weeks": 4, "anchor_date": anchor}
+
+    items = [
+        {"bucket": "needs", "name": "Zebra", "amount": 1},
+        {"bucket": "needs", "name": "Apple", "amount": 1},
+        {"bucket": "needs", "name": "Later", "amount": 1, "schedule": future("2099-12-01")},
+        {"bucket": "needs", "name": "Sooner", "amount": 1, "schedule": future("2099-01-01")},
+    ]
+    for item in items:
+        client.post(f"/api/profiles/{pid}/line_items", json=item)
+
+    names = [row["name"] for row in client.get(f"/api/profiles/{pid}/line_items").get_json()]
+    assert names == ["Sooner", "Later", "Apple", "Zebra"]

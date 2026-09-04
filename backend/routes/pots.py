@@ -10,7 +10,7 @@ def list_pots(profile_id):
     conn = get_connection()
     rows = conn.execute(
         "SELECT id, name, balance, target, is_general FROM pots "
-        "WHERE profile_id = ? ORDER BY is_general DESC, id",
+        "WHERE profile_id = ? ORDER BY is_general DESC, name COLLATE NOCASE",
         (profile_id,),
     ).fetchall()
     conn.close()

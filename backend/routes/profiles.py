@@ -10,7 +10,8 @@ def list_profiles():
     conn = get_connection()
     rows = conn.execute(
         "SELECT p.id, p.name, COALESCE(s.pin_enabled, 0) AS pin_enabled "
-        "FROM profiles p LEFT JOIN settings s ON s.profile_id = p.id ORDER BY p.id"
+        "FROM profiles p LEFT JOIN settings s ON s.profile_id = p.id "
+        "ORDER BY p.name COLLATE NOCASE"
     ).fetchall()
     conn.close()
     return jsonify([{"id": r["id"], "name": r["name"], "pin_enabled": bool(r["pin_enabled"])} for r in rows])

@@ -85,8 +85,11 @@ export async function renderNoticeBoard(profileId) {
     return;
   }
 
-  const pinned = notices.filter((n) => n.pinned);
-  const dated = notices.filter((n) => !n.pinned).sort((a, b) => a.date.localeCompare(b.date));
+  const byTitle = (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" });
+  const pinned = notices.filter((n) => n.pinned).sort(byTitle);
+  const dated = notices
+    .filter((n) => !n.pinned)
+    .sort((a, b) => a.date.localeCompare(b.date) || byTitle(a, b));
   const groups = groupByDate(dated);
 
   const pinnedHtml = pinned.length

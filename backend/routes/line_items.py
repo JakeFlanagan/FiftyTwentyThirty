@@ -37,6 +37,14 @@ def _resolve_schedule_and_board(data):
     return sched, show_on_board
 
 
+def _sort_key(item):
+    # Dated items first, soonest to furthest; undated ones fall to the bottom
+    # in alphabetical order.
+    if item["next_date"]:
+        return (0, item["next_date"], item["name"].lower())
+    return (1, "", item["name"].lower())
+
+
 @line_items_bp.route("/api/profiles/<int:profile_id>/line_items", methods=["GET"])
 def list_line_items(profile_id):
     conn = get_connection()
@@ -44,7 +52,7 @@ def list_line_items(profile_id):
         f"SELECT {_COLUMNS} FROM line_items WHERE profile_id = ? ORDER BY bucket, id", (profile_id,)
     ).fetchall()
     conn.close()
-    return jsonify([_serialize(row) for row in rows])
+    return jsonify(sorted((_serialize(row) for row in rows), key=_sort_key))
 
 
 @line_items_bp.route("/api/profiles/<int:profile_id>/line_items", methods=["POST"])
