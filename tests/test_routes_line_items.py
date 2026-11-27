@@ -131,3 +131,49 @@ def test_list_line_items_orders_by_due_date_then_undated_alphabetically(client):
 
     names = [row["name"] for row in client.get(f"/api/profiles/{pid}/line_items").get_json()]
     assert names == ["Sooner", "Later", "Apple", "Zebra"]
+
+
+def test_create_line_item_rejects_missing_amount(client):
+    pid = _profile_id(client)
+    for amount in (None, "", "12"):
+        resp = client.post(
+            f"/api/profiles/{pid}/line_items",
+            json={"bucket": "needs", "name": "Rent", "amount": amount},
+        )
+        assert resp.status_code == 400
+        assert resp.get_json()["error"] == "amount is required"
+    assert client.get(f"/api/profiles/{pid}/line_items").get_json() == []
+
+
+def test_update_line_item_rejects_missing_name(client):
+    pid = _profile_id(client)
+    item = client.post(
+        f"/api/profiles/{pid}/line_items",
+        json={"bucket": "needs", "name": "Rent", "amount": 900.00},
+    ).get_json()
+    resp = client.put(
+        f"/api/profiles/{pid}/line_items/{item['id']}",
+        json={"bucket": "needs", "name": "  ", "amount": 900.00},
+    )
+    assert resp.status_code == 400
+    assert resp.get_json()["error"] == "name is required"
+
+
+def test_failed_route_does_not_leave_database_locked(client):
+    import sqlite3
+
+    from backend.db import _db_path, get_connection
+
+    pid = _profile_id(client)
+    # Simulate a route that starts a write and then raises before commit/close.
+    with client.application.app_context():
+        conn = get_connection()
+        conn.execute(
+            "INSERT INTO line_items (profile_id, bucket, name, amount) VALUES (?, 'needs', 'x', 1)",
+            (pid,),
+        )
+    other = sqlite3.connect(_db_path(), timeout=0.1)
+    other.execute("BEGIN IMMEDIATE")
+    other.rollback()
+    other.close()
+    assert client.get(f"/api/profiles/{pid}/line_items").get_json() == []

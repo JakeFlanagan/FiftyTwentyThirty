@@ -2,6 +2,8 @@ import os
 import sqlite3
 from pathlib import Path
 
+from flask import g, has_app_context
+
 SCHEMA_PATH = Path(__file__).parent / "schema.sql"
 
 _NEW_SCHEDULE_COLUMNS = [
@@ -37,7 +39,18 @@ def get_connection():
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    # Routes close their own connection on success, but an exception mid-route
+    # skips that and leaves an open write transaction holding the database lock
+    # until the worker restarts. Track every connection opened in a request so
+    # close_connections() can roll back and close whatever a failed route left.
+    if has_app_context():
+        g.setdefault("db_connections", []).append(conn)
     return conn
+
+
+def close_connections(_exc=None):
+    for conn in g.pop("db_connections", []):
+        conn.close()
 
 
 def _column_names(conn, table):

@@ -142,6 +142,7 @@ function openLineItemModal(profileId, bucket, label, existing) {
           Show on Notice Board
         </label>
       `}
+      <div id="item-feedback"></div>
       <div class="modal-actions">
         ${existing ? '<button class="danger-button" id="item-delete">Delete</button>' : ""}
         <button class="secondary-button" id="item-cancel">Cancel</button>
@@ -176,10 +177,15 @@ function openLineItemModal(profileId, bucket, label, existing) {
           schedule: isSavings ? { type: "none" } : readScheduleFields(body.querySelector("#item-schedule-fields")),
           show_on_board: isSavings ? false : body.querySelector("#item-show-on-board").checked,
         };
-        if (existing) {
-          await api.updateLineItem(profileId, existing.id, data);
-        } else {
-          await api.createLineItem(profileId, data);
+        try {
+          if (existing) {
+            await api.updateLineItem(profileId, existing.id, data);
+          } else {
+            await api.createLineItem(profileId, data);
+          }
+        } catch (err) {
+          body.querySelector("#item-feedback").innerHTML = `<div class="feedback-banner red">${escapeHtml(err.message)}</div>`;
+          return;
         }
         closeModal();
         notifyChange();

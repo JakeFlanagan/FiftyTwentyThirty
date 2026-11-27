@@ -1,6 +1,6 @@
 from flask import Flask
 
-from backend.db import init_db
+from backend.db import close_connections, init_db
 from backend.routes.profiles import profiles_bp
 from backend.routes.settings import settings_bp
 from backend.routes.income import income_bp
@@ -13,6 +13,7 @@ from backend.routes.csv_io import csv_bp
 def create_app():
     app = Flask(__name__, static_folder="../frontend", static_url_path="")
     init_db()
+    app.teardown_appcontext(close_connections)
 
     app.register_blueprint(profiles_bp)
     app.register_blueprint(settings_bp)

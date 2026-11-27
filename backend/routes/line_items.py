@@ -37,6 +37,17 @@ def _resolve_schedule_and_board(data):
     return sched, show_on_board
 
 
+def _validate(data):
+    if not isinstance(data, dict):
+        return "invalid request body"
+    if not str(data.get("name") or "").strip():
+        return "name is required"
+    amount = data.get("amount")
+    if isinstance(amount, bool) or not isinstance(amount, (int, float)) or amount != amount:
+        return "amount is required"
+    return None
+
+
 def _sort_key(item):
     # Dated items first, soonest to furthest; undated ones fall to the bottom
     # in alphabetical order.
@@ -57,7 +68,10 @@ def list_line_items(profile_id):
 
 @line_items_bp.route("/api/profiles/<int:profile_id>/line_items", methods=["POST"])
 def create_line_item(profile_id):
-    data = request.get_json()
+    data = request.get_json(silent=True)
+    error = _validate(data)
+    if error:
+        return jsonify({"error": error}), 400
     status = data.get("status", "normal")
     sched, show_on_board = _resolve_schedule_and_board(data)
     conn = get_connection()
@@ -78,7 +92,10 @@ def create_line_item(profile_id):
 
 @line_items_bp.route("/api/profiles/<int:profile_id>/line_items/<int:item_id>", methods=["PUT"])
 def update_line_item(profile_id, item_id):
-    data = request.get_json()
+    data = request.get_json(silent=True)
+    error = _validate(data)
+    if error:
+        return jsonify({"error": error}), 400
     status = data.get("status", "normal")
     sched, show_on_board = _resolve_schedule_and_board(data)
     conn = get_connection()
