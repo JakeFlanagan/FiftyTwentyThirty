@@ -15,6 +15,11 @@ budget cycle and 50/30/20-style split.
   shows its amount and the account's running balance afterwards; anything that takes an
   account below zero is flagged. Click an item to edit it. The Schedule page shows 14, 31 or
   62 days plus the full list of scheduled items.
+- **Transfers** - planned moves between any two accounts, repeating or one-off. They show on
+  both lanes of the timeline and run through both balances. Regular moves to someone else's
+  account count as money out for one person and in for the other; across the household they
+  cancel out. A shortfall suggests an account that can spare the money all fortnight, and
+  "Plan it" opens a one-off transfer already filled in.
 - **Accounts** - each account belongs to a person or the household and has a role (income,
   bills, spending, savings, other). Balances are entered by hand for now.
 - **Recurring schedules** - day of month, Nth or last weekday of month, or every N weeks from

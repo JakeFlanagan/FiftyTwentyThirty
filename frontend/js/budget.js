@@ -2,7 +2,7 @@ import * as api from "./api.js";
 import { escapeHtml, getFocusPerson, setFocusPerson } from "./state.js";
 import { money, pct, sectionHead, shortDate } from "./format.js";
 import { describeSchedule } from "./schedule.js";
-import { openIncomeModal, openLineItemModal, openPotModal } from "./editors.js";
+import { openIncomeModal, openLineItemModal, openPotModal, openTransferModal } from "./editors.js";
 
 const BUCKETS = ["needs", "wants", "savings"];
 
@@ -12,9 +12,10 @@ export async function renderBudget(container) {
   if (!profiles.some((p) => p.id === pid)) pid = profiles[0].id;
   const person = profiles.find((p) => p.id === pid);
 
-  const [income, items, pots, settings, summary] = await Promise.all([
-    api.getIncome(pid), api.getLineItems(pid), api.getPots(pid), api.getSettings(pid), api.getSummary(pid),
+  const [income, items, pots, settings, summary, allTransfers] = await Promise.all([
+    api.getIncome(pid), api.getLineItems(pid), api.getPots(pid), api.getSettings(pid), api.getSummary(pid), api.getTransfers(),
   ]);
+  const transfers = allTransfers.filter((t) => t.from_profile_id === pid || t.to_profile_id === pid);
   const labels = { needs: settings.needs_label, wants: settings.wants_label, savings: settings.savings_label };
   const accName = new Map(accounts.map((a) => [a.id, `${a.owner} ${a.name}`]));
   const accCell = (id) => (id ? escapeHtml(accName.get(id) || "") : '<span class="amber">none</span>');
@@ -51,6 +52,8 @@ export async function renderBudget(container) {
               <td class="num">${money(s.actual)}</td><td class="num ${over ? (b === "savings" ? "amber" : "red") : ""}">${pct(s.pct)}</td>
               <td class="num ${s.available < 0 ? "red" : ""}">${money(s.available)}</td></tr>`;
           }).join("")}
+          ${summary.transfers_in ? `<tr><td colspan="3">From others (regular transfers)</td><td class="num">${money(summary.transfers_in, { sign: true })}</td><td colspan="2"></td></tr>` : ""}
+          ${summary.transfers_out ? `<tr><td colspan="3">To others (regular transfers)</td><td class="num">${money(-summary.transfers_out)}</td><td colspan="2"></td></tr>` : ""}
           <tr class="tot"><td colspan="3">Unallocated</td><td class="num ${summary.free < 0 ? "red" : ""}">${money(summary.free)}</td><td colspan="2"></td></tr>
         </tbody>
       </table></div>
@@ -74,7 +77,26 @@ export async function renderBudget(container) {
     </section>`).join("")}
 
     <section class="section">
-      ${sectionHead(6, "Savings pots", '<div class="section-tools"><button type="button" class="btn" id="bd-add-pot">Add pot</button></div>')}
+      ${sectionHead(6, "Transfers", '<div class="section-tools"><button type="button" class="btn" id="bd-add-transfer">Add transfer</button></div>')}
+      <p class="section-note">Moves in and out of ${escapeHtml(person.name)}'s accounts. Only regular moves to or from someone else change the budget above.</p>
+      <div class="scroll-x"><table class="lt">
+        <thead><tr><th>From</th><th>To</th><th>Repeats</th><th>Next</th><th class="num">Amount £</th></tr></thead>
+        <tbody>
+          ${transfers.map((t) => {
+            const out = t.from_profile_id === pid && t.to_profile_id !== pid;
+            const inn = t.to_profile_id === pid && t.from_profile_id !== pid;
+            return `<tr class="clickable" data-transfer="${t.id}">
+              <td>${escapeHtml(t.from_name)}</td><td>${escapeHtml(t.to_name)}</td>
+              <td class="muted">${describeSchedule(t.schedule)}</td><td class="mono">${t.next_date ? shortDate(t.next_date) : '<span class="muted">done</span>'}</td>
+              <td class="num">${out ? money(-t.amount) : inn ? money(t.amount, { sign: true }) : money(t.amount)}</td>
+            </tr>`;
+          }).join("") || '<tr><td colspan="5" class="muted">No transfers.</td></tr>'}
+        </tbody>
+      </table></div>
+    </section>
+
+    <section class="section">
+      ${sectionHead(7, "Savings pots", '<div class="section-tools"><button type="button" class="btn" id="bd-add-pot">Add pot</button></div>')}
       <div class="scroll-x"><table class="lt">
         <thead><tr><th>Pot</th><th class="num">Balance £</th><th class="num">Target £</th><th style="width:30%">Progress</th></tr></thead>
         <tbody>
@@ -110,6 +132,11 @@ export async function renderBudget(container) {
       const existing = itemById.get(parseInt(tr.dataset.item, 10));
       openLineItemModal({ profiles, accounts, profileId: pid, bucket: existing.bucket, labels, existing });
     })
+  );
+  container.querySelector("#bd-add-transfer").addEventListener("click", () => openTransferModal({ profiles, accounts }));
+  const transferById = new Map(transfers.map((t) => [t.id, t]));
+  container.querySelectorAll("[data-transfer]").forEach((tr) =>
+    tr.addEventListener("click", () => openTransferModal({ profiles, accounts, existing: transferById.get(parseInt(tr.dataset.transfer, 10)) }))
   );
   container.querySelector("#bd-add-pot").addEventListener("click", () => openPotModal({ profileId: pid }));
   const potById = new Map(pots.map((p) => [p.id, p]));

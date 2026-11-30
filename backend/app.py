@@ -11,6 +11,7 @@ from backend.routes.pots import pots_bp
 from backend.routes.profiles import profiles_bp
 from backend.routes.settings import settings_bp
 from backend.routes.summary import summary_bp
+from backend.routes.transfers import transfers_bp
 
 
 def create_app():
@@ -20,7 +21,7 @@ def create_app():
     auth.configure(app)
 
     for bp in (profiles_bp, settings_bp, income_bp, line_items_bp, pots_bp, summary_bp,
-               csv_bp, accounts_bp, overview_bp):
+               csv_bp, accounts_bp, overview_bp, transfers_bp):
         app.register_blueprint(bp)
 
     @app.route("/")

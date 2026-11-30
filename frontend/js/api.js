@@ -48,6 +48,12 @@ export const updateAccount = (id, data) => request(`/api/accounts/${id}`, json("
 export const confirmBalance = (id, balance) => request(`/api/accounts/${id}/balance`, json("PUT", { balance }));
 export const deleteAccount = (id) => request(`/api/accounts/${id}`, { method: "DELETE" });
 
+// Transfers
+export const getTransfers = () => request("/api/transfers");
+export const createTransfer = (data) => request("/api/transfers", json("POST", data));
+export const updateTransfer = (id, data) => request(`/api/transfers/${id}`, json("PUT", data));
+export const deleteTransfer = (id) => request(`/api/transfers/${id}`, { method: "DELETE" });
+
 // Per-person settings
 export const getSettings = (pid) => request(`/api/profiles/${pid}/settings`);
 export const updateSchedule = (pid, schedule) => request(`/api/profiles/${pid}/settings/schedule`, json("PUT", { schedule }));

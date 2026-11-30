@@ -23,7 +23,7 @@ function accountOptions(accounts, profiles, selectedId) {
       const own = accounts.filter((a) => a.profile_id === p.id);
       if (!own.length) return "";
       return `<optgroup label="${escapeHtml(p.name)}">${own
-        .map((a) => `<option value="${a.id}" ${a.id === selectedId ? "selected" : ""}>${escapeHtml(a.name)}${a.bank ? ` (${escapeHtml(a.bank)})` : ""}</option>`)
+        .map((a) => `<option value="${a.id}" ${a.id === selectedId ? "selected" : ""}>${escapeHtml(p.name)} ${escapeHtml(a.name)}${a.bank ? ` (${escapeHtml(a.bank)})` : ""}</option>`)
         .join("")}</optgroup>`;
     })
     .join("");
@@ -273,9 +273,59 @@ export function openPotModal({ profileId, existing = null }) {
   );
 }
 
+// prefill: { from_account_id, to_account_id, amount, date } for a suggested one-off top-up.
+export function openTransferModal({ profiles, accounts, existing = null, prefill = null }) {
+  const from = existing ? existing.from_account_id : prefill ? prefill.from_account_id : null;
+  const to = existing ? existing.to_account_id : prefill ? prefill.to_account_id : null;
+  const amount = existing ? existing.amount : prefill ? prefill.amount : null;
+  const schedule = existing ? existing.schedule : prefill ? { type: "once", anchor_date: prefill.date } : null;
+  openModal(
+    `
+    <h3>${existing ? "Edit" : "Plan"} transfer</h3>
+    <form class="form" novalidate>
+      <div class="form-row">
+        <label class="field">From<select id="ed-from">${accountOptions(accounts, profiles, from).replace('<option value="">No account</option>', '<option value="">Choose…</option>')}</select></label>
+        <label class="field">To<select id="ed-to">${accountOptions(accounts, profiles, to).replace('<option value="">No account</option>', '<option value="">Choose…</option>')}</select></label>
+      </div>
+      <div class="form-row">
+        <label class="field">Amount £<input id="ed-amount" class="num-input" inputmode="decimal" value="${amount != null ? amount.toFixed(2) : ""}"></label>
+        <label class="field">Label<input id="ed-name" value="${existing ? escapeHtml(existing.custom_name || "") : ""}" placeholder="optional"></label>
+      </div>
+      <div id="ed-schedule" class="form"></div>
+      <p class="section-note">Moves between two of one person's accounts don't change their budget. Regular moves to someone else's account count as money out for one and in for the other.</p>
+      ${actions(existing)}
+    </form>`,
+    (body) => {
+      renderScheduleFields(body.querySelector("#ed-schedule"), schedule, { allowOnce: true });
+      wire(body, {
+        onSave: async () => {
+          const pick = (sel) => (body.querySelector(sel).value ? parseInt(body.querySelector(sel).value, 10) : null);
+          const data = {
+            name: body.querySelector("#ed-name").value.trim(),
+            amount: readNumber(body, "#ed-amount"),
+            from_account_id: pick("#ed-from"),
+            to_account_id: pick("#ed-to"),
+            schedule: readScheduleFields(body.querySelector("#ed-schedule")),
+          };
+          if (!data.from_account_id || !data.to_account_id) throw new Error("Choose both accounts.");
+          if (data.from_account_id === data.to_account_id) throw new Error("From and to must be different accounts.");
+          if (Number.isNaN(data.amount) || data.amount <= 0) throw new Error("Enter an amount.");
+          if (existing) await api.updateTransfer(existing.id, data);
+          else await api.createTransfer(data);
+        },
+        onDelete: existing ? () => api.deleteTransfer(existing.id) : null,
+      });
+    }
+  );
+}
+
 // Open the right editor for a timeline event.
 export async function openEventEditor(event, profiles, accounts) {
-  if (event.source.type === "income") {
+  if (event.source.type === "transfer") {
+    const list = await api.getTransfers();
+    const existing = list.find((x) => x.id === event.source.id);
+    if (existing) openTransferModal({ profiles, accounts, existing });
+  } else if (event.source.type === "income") {
     const list = await api.getIncome(event.profile_id);
     const existing = list.find((x) => x.id === event.source.id);
     if (existing) openIncomeModal({ profiles, accounts, profileId: event.profile_id, existing });

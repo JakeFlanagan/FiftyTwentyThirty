@@ -19,7 +19,7 @@ def occurrences(schedule, start, end):
         return []
     found = []
     d = sched_mod.next_occurrence(schedule, start, inclusive=True)
-    while d < end and len(found) < _MAX_OCCURRENCES:
+    while d is not None and d < end and len(found) < _MAX_OCCURRENCES:
         found.append(d)
         d = sched_mod.next_occurrence(schedule, d, inclusive=False)
     return found
@@ -29,8 +29,14 @@ def _money(x):
     return round(x + 0.0, 2)
 
 
-def build_events(profiles, income, items, start, end):
-    """Every scheduled income and bill between start and end, oldest first.
+# Same-day order: money arriving first, then moves between accounts, then
+# bills, so a payday covers that day's transfers and a transfer covers that
+# day's bills, matching how banks usually process them.
+_DAY_ORDER = {"income": 0, "transfer_in": 1, "transfer_out": 2}
+
+
+def build_events(profiles, income, items, start, end, transfers=()):
+    """Every scheduled income, bill and transfer between start and end, oldest first.
 
     Savings line items are allocations rather than payments, so they never
     carry a date and never appear here.
@@ -53,9 +59,20 @@ def build_events(profiles, income, items, start, end):
                 "kind": item["bucket"], "name": item["name"], "amount": _money(-item["amount"]),
                 "account_id": item.get("account_id"), "source": {"type": "line_item", "id": item["id"]},
             })
-    # Money in before money out on the same day, so a payday covers that
-    # day's bills, matching how banks usually process them.
-    events.sort(key=lambda e: (e["date"], 0 if e["amount"] >= 0 else 1, e["name"].lower()))
+    for t in transfers:
+        for d in occurrences(t["schedule"], start, end):
+            base = {"date": d, "kind": "transfer", "source": {"type": "transfer", "id": t["id"]}}
+            events.append({
+                **base, "leg": "transfer_out", "profile_id": t["from_profile_id"],
+                "person": names.get(t["from_profile_id"], ""), "name": f"\u2192 {t['to_name']}",
+                "amount": _money(-t["amount"]), "account_id": t["from_account_id"],
+            })
+            events.append({
+                **base, "leg": "transfer_in", "profile_id": t["to_profile_id"],
+                "person": names.get(t["to_profile_id"], ""), "name": f"\u2190 {t['from_name']}",
+                "amount": _money(t["amount"]), "account_id": t["to_account_id"],
+            })
+    events.sort(key=lambda e: (e["date"], _DAY_ORDER.get(e.get("leg") or e["kind"], 3), e["name"].lower()))
     return events
 
 
@@ -66,6 +83,7 @@ def apply_running_balances(events, accounts):
     assumed to be reflected in them already.
     """
     running = {a["id"]: a["balance"] for a in accounts}
+    mins = dict(running)
     lows = {}
     for e in events:
         acc = e["account_id"]
@@ -76,12 +94,18 @@ def apply_running_balances(events, accounts):
         running[acc] = _money(running[acc] + e["amount"])
         e["balance_after"] = running[acc]
         e["below_zero"] = running[acc] < 0
+        mins[acc] = min(mins[acc], running[acc])
         if e["below_zero"] and acc not in lows:
             lows[acc] = e
-    return lows
+    return lows, mins
 
 
-def person_budget(settings, income, items):
+def person_budget(settings, income, items, transfers_in=0.0, transfers_out=0.0):
+    """One person's plan for a cycle.
+
+    transfers_in/out are recurring moves to or from other people's accounts.
+    Moves between a person's own accounts don't change their plan.
+    """
     total = calc.total_income(income)
     labels = {b: settings[f"{b}_label"] for b in BUCKETS}
     buckets = {}
@@ -94,7 +118,11 @@ def person_budget(settings, income, items):
             "target_pct": settings[f"{b}_pct"],
         }
     used = calc.used(items)
-    return {"income": _money(total), "buckets": buckets, "free": _money(calc.free(total, used))}
+    return {
+        "income": _money(total), "buckets": buckets,
+        "transfers_in": _money(transfers_in), "transfers_out": _money(transfers_out),
+        "free": _money(calc.free(total, used) + transfers_in - transfers_out),
+    }
 
 
 def combine_budgets(budgets):
@@ -113,7 +141,12 @@ def combine_budgets(budgets):
             "pct": round(amount / total, 4) if total else 0.0,
             "target_pct": round(target_amount / total, 4) if total else 0.0,
         }
-    return {"income": _money(total), "buckets": buckets, "free": _money(sum(b["free"] for b in budgets))}
+    return {
+        "income": _money(total), "buckets": buckets,
+        # Moves between people cancel out across the household.
+        "transfers_in": 0.0, "transfers_out": 0.0,
+        "free": _money(sum(b["free"] for b in budgets)),
+    }
 
 
 def _fmt_day(d):
@@ -124,18 +157,50 @@ def _gbp(x):
     return f"\u2212£{-x:,.2f}" if x < 0 else f"£{x:,.2f}"
 
 
-def build_exceptions(profiles, accounts, events, lows, budgets, today):
+# Where to take a top-up from, best first. Bills accounts are never raided,
+# and spending money is the last resort.
+_SOURCE_RANK = {"income": 0, "savings": 1, "other": 2, "spending": 3}
+
+
+def suggest_source(short_acc, need, accounts, mins):
+    """An account that can spare `need` for the whole window, or None.
+
+    The person's own accounts come first, then anyone else's.
+    """
+    candidates = [
+        a for a in accounts
+        if a["id"] != short_acc["id"] and a["role"] in _SOURCE_RANK and mins.get(a["id"], a["balance"]) >= need
+    ]
+    candidates.sort(key=lambda a: (
+        a["profile_id"] != short_acc["profile_id"], _SOURCE_RANK[a["role"]], -mins.get(a["id"], a["balance"]),
+    ))
+    return candidates[0] if candidates else None
+
+
+def build_exceptions(profiles, accounts, events, lows, mins, budgets, today):
     names = {p["id"]: p["name"] for p in profiles}
     out = []
 
     for acc in accounts:
         low = lows.get(acc["id"])
         if low:
+            need = _money(-low["balance_after"])
+            source = suggest_source(acc, need, accounts, mins)
+            when = _fmt_day(low["date"])
+            if source:
+                action = f"Move {_gbp(need)} from {source['owner']} {source['name']} before {when}"
+                suggestion = {
+                    "from_account_id": source["id"], "to_account_id": acc["id"], "amount": need,
+                    "date": (today if low["date"] - timedelta(days=1) < today else low["date"] - timedelta(days=1)).isoformat(),
+                }
+            else:
+                action = f"Top up by {_gbp(need)} before {when}; no account can spare it this fortnight"
+                suggestion = None
             out.append({
                 "level": "action", "type": "Shortfall", "profile_id": acc["profile_id"],
                 "person": names[acc["profile_id"]],
-                "detail": f"{acc['name']} goes to {_gbp(low['balance_after'])} on {_fmt_day(low['date'])} ({low['name']})",
-                "action": f"Top up by {_gbp(-low['balance_after'])} before {_fmt_day(low['date'])}",
+                "detail": f"{acc['name']} goes to {_gbp(low['balance_after'])} on {when} ({low['name']})",
+                "action": action, "suggestion": suggestion,
                 "figure": low["balance_after"], "account_id": acc["id"],
             })
 
@@ -180,20 +245,35 @@ def build_exceptions(profiles, accounts, events, lows, budgets, today):
     return out
 
 
-def build_overview(profiles, settings, income, items, accounts, today, days):
+def cross_person_transfers(transfers, profile_id):
+    """Recurring money moved to and from other people's accounts, per cycle."""
+    tin = tout = 0.0
+    for t in transfers:
+        if t["schedule"]["type"] == "once" or t["from_profile_id"] == t["to_profile_id"]:
+            continue
+        if t["to_profile_id"] == profile_id:
+            tin += t["amount"]
+        if t["from_profile_id"] == profile_id:
+            tout += t["amount"]
+    return tin, tout
+
+
+def build_overview(profiles, settings, income, items, accounts, today, days, transfers=()):
     start = today
     end = today + timedelta(days=days)
-    events = build_events(profiles, income, items, start, end)
-    lows = apply_running_balances(events, accounts)
+    events = build_events(profiles, income, items, start, end, transfers)
+    lows, mins = apply_running_balances(events, accounts)
 
     budgets = {}
     for p in profiles:
+        tin, tout = cross_person_transfers(transfers, p["id"])
         budgets[p["id"]] = person_budget(
             settings[p["id"]],
             [s for s in income if s["profile_id"] == p["id"]],
             [i for i in items if i["profile_id"] == p["id"]],
+            tin, tout,
         )
-    exceptions = build_exceptions(profiles, accounts, events, lows, budgets, today)
+    exceptions = build_exceptions(profiles, accounts, events, lows, mins, budgets, today)
 
     acc_by_id = {a["id"]: a for a in accounts}
     next_event = {}

@@ -5,6 +5,8 @@ from flask import Blueprint, jsonify
 from backend import calculations as calc
 from backend import schedule as schedule_mod
 from backend.db import get_connection
+from backend.overview import cross_person_transfers
+from backend.routes.transfers import fetch_transfers, serialize as serialize_transfer
 
 summary_bp = Blueprint("summary", __name__)
 
@@ -24,7 +26,9 @@ def get_summary(profile_id):
         "SELECT schedule_type, schedule_day, weekday, week_ordinal, interval_weeks, anchor_date, "
         "needs_pct, wants_pct, savings_pct FROM settings WHERE profile_id = ?", (profile_id,)
     ).fetchone()
+    transfers = [serialize_transfer(r) for r in fetch_transfers(conn)]
     conn.close()
+    transfers_in, transfers_out = cross_person_transfers(transfers, profile_id)
 
     income_sources = [dict(r) for r in income_rows]
     line_items = [dict(r) for r in item_rows]
@@ -58,7 +62,9 @@ def get_summary(profile_id):
     return jsonify({
         "total_income": round(income, 2),
         "used": round(used_amount, 2),
-        "free": round(calc.free(income, used_amount), 2),
+        "transfers_in": round(transfers_in, 2),
+        "transfers_out": round(transfers_out, 2),
+        "free": round(calc.free(income, used_amount) + transfers_in - transfers_out, 2),
         "buckets": buckets,
         "wants_burn_rate": {
             "daily": round(wants_burn["daily"], 2),

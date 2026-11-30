@@ -4,7 +4,7 @@ import { money, sectionHead, shortDate, longDate } from "./format.js";
 import { describeSchedule } from "./schedule.js";
 import { renderTimeline } from "./timeline.js";
 import { flattenAccounts } from "./overview.js";
-import { openEventEditor, openIncomeModal, openLineItemModal } from "./editors.js";
+import { openEventEditor, openIncomeModal, openLineItemModal, openTransferModal } from "./editors.js";
 
 const RANGES = [14, 31, 62];
 let range = 31;
@@ -22,7 +22,11 @@ export async function renderSchedulePage(container) {
     })
   );
 
+  const transfers = await api.getTransfers();
+  const nameOf = new Map(profiles.map((p) => [p.id, p]));
+
   const rows = [];
+  transfers.forEach((x) => rows.push({ profile: nameOf.get(x.from_profile_id), kind: "transfer", label: "Transfer", x }));
   perPerson.forEach(({ profile, income, items, settings }) => {
     income.forEach((x) => rows.push({ profile, kind: "income", label: "Income", x }));
     items
@@ -59,6 +63,7 @@ export async function renderSchedulePage(container) {
           <button type="button" class="btn" id="sp-add-income">Add income</button>
           <button type="button" class="btn" id="sp-add-bill">Add bill</button>
           <button type="button" class="btn" id="sp-add-spend">Add spending item</button>
+          <button type="button" class="btn" id="sp-add-transfer">Add transfer</button>
         </div>`
       )}
       ${
@@ -75,8 +80,12 @@ export async function renderSchedulePage(container) {
               <td>${escapeHtml(r.x.name)}</td>
               <td>${escapeHtml(r.label)}</td>
               <td class="muted">${describeSchedule(r.x.schedule)}</td>
-              <td>${r.x.account_id ? escapeHtml(accName.get(r.x.account_id) || "") : '<span class="amber">none</span>'}</td>
-              <td class="num ${r.kind === "income" ? "blue" : ""}">${money(r.kind === "income" ? r.x.amount : -r.x.amount, { sign: true })}</td>
+              <td>${
+                r.kind === "transfer"
+                  ? `${escapeHtml(r.x.from_name)} → ${escapeHtml(r.x.to_name)}`
+                  : r.x.account_id ? escapeHtml(accName.get(r.x.account_id) || "") : '<span class="amber">none</span>'
+              }</td>
+              <td class="num ${r.kind === "income" ? "blue" : ""}">${r.kind === "transfer" ? money(r.x.amount) : money(r.kind === "income" ? r.x.amount : -r.x.amount, { sign: true })}</td>
             </tr>`
             )
             .join("")}
@@ -100,7 +109,9 @@ export async function renderSchedulePage(container) {
   container.querySelectorAll("[data-row]").forEach((tr) =>
     tr.addEventListener("click", () => {
       const r = rows[parseInt(tr.dataset.row, 10)];
-      if (r.kind === "income") {
+      if (r.kind === "transfer") {
+        openTransferModal({ profiles, accounts, existing: r.x });
+      } else if (r.kind === "income") {
         openIncomeModal({ profiles, accounts, profileId: r.profile.id, existing: r.x });
       } else {
         const s = r.settings;
@@ -116,6 +127,7 @@ export async function renderSchedulePage(container) {
   container.querySelector("#sp-add-bill").addEventListener("click", () =>
     openLineItemModal({ profiles, accounts, profileId: firstPerson, bucket: "needs", choosePerson: true })
   );
+  container.querySelector("#sp-add-transfer").addEventListener("click", () => openTransferModal({ profiles, accounts }));
   container.querySelector("#sp-add-spend").addEventListener("click", () =>
     openLineItemModal({ profiles, accounts, profileId: firstPerson, bucket: "wants", choosePerson: true })
   );

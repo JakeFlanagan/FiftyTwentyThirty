@@ -79,3 +79,17 @@ CREATE TABLE IF NOT EXISTS app_user (
     password_hash TEXT NOT NULL,
     session_gen INTEGER NOT NULL DEFAULT 1
 );
+
+CREATE TABLE IF NOT EXISTS transfers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL DEFAULT '',
+    amount REAL NOT NULL,
+    from_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    to_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    schedule_type TEXT NOT NULL DEFAULT 'monthday',
+    schedule_day INTEGER,
+    weekday INTEGER,
+    week_ordinal INTEGER,
+    interval_weeks INTEGER,
+    anchor_date TEXT
+);

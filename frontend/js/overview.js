@@ -2,7 +2,7 @@ import * as api from "./api.js";
 import { escapeHtml } from "./state.js";
 import { money, pct, shortDate, sectionHead, ROLE_LABELS } from "./format.js";
 import { renderTimeline } from "./timeline.js";
-import { openBalanceModal, openAccountModal, openEventEditor } from "./editors.js";
+import { openBalanceModal, openAccountModal, openEventEditor, openTransferModal } from "./editors.js";
 
 const STATUS = {
   action: { label: "Action", cls: "status-action", color: "red" },
@@ -31,7 +31,7 @@ export async function renderOverview(container) {
     </section>`;
 
   renderCards(container.querySelector("#ov-cards"), ov);
-  renderExceptions(container.querySelector("#ov-exceptions"), ov);
+  renderExceptions(container.querySelector("#ov-exceptions"), ov, profiles, accounts);
   renderTimeline(container.querySelector("#ov-timeline"), ov, {
     onEventClick: (e) => openEventEditor(e, profiles, accounts),
   });
@@ -59,7 +59,7 @@ function renderCards(el, ov) {
     .join("");
 }
 
-function renderExceptions(el, ov) {
+function renderExceptions(el, ov, profiles, accounts) {
   if (!ov.exceptions.length) {
     el.innerHTML = '<div class="empty">No exceptions. Every account covers what is due from it in the next 14 days.</div>';
     return;
@@ -77,7 +77,7 @@ function renderExceptions(el, ov) {
               <td class="type ${LEVEL[x.level]}">${escapeHtml(x.type)}</td>
               <td>${escapeHtml(x.person)}</td>
               <td>${escapeHtml(x.detail)}</td>
-              <td class="muted">${escapeHtml(x.action)}</td>
+              <td class="muted">${escapeHtml(x.action)}${x.suggestion ? ` <button type="button" class="btn btn-small" data-plan="${i}">Plan it</button>` : ""}</td>
               <td class="num ${LEVEL[x.level]}">${x.figure != null ? money(x.figure) : ""}</td>
             </tr>`
             )
@@ -85,6 +85,11 @@ function renderExceptions(el, ov) {
         </tbody>
       </table>
     </div>`;
+  el.querySelectorAll("[data-plan]").forEach((b) =>
+    b.addEventListener("click", () =>
+      openTransferModal({ profiles, accounts, prefill: ov.exceptions[parseInt(b.dataset.plan, 10)].suggestion })
+    )
+  );
 }
 
 function nextText(a) {
@@ -162,12 +167,16 @@ export function splitCard(title, budget) {
     <div class="split-card">
       <div class="split-head"><strong>${escapeHtml(title)}</strong><span class="mono">£${money(budget.income)}</span></div>
       ${rows}
+      ${budget.transfers_in ? `<div class="split-label"><span>From others</span><span class="mono">+£${money(budget.transfers_in)}</span></div>` : ""}
+      ${budget.transfers_out ? `<div class="split-label"><span>To others</span><span class="mono">\u2212£${money(budget.transfers_out)}</span></div>` : ""}
       <div class="split-foot"><span>Unallocated</span><span class="mono ${budget.free < 0 ? "red" : ""}">£${money(budget.free)}</span></div>
     </div>`;
 }
 
 function renderBudget(el, ov) {
-  const planned = ov.people.filter((p) => p.budget.income > 0 || Object.values(p.budget.buckets).some((b) => b.amount > 0));
+  const planned = ov.people.filter(
+    (p) => p.budget.income > 0 || p.budget.transfers_in > 0 || Object.values(p.budget.buckets).some((b) => b.amount > 0)
+  );
   if (!planned.length) {
     el.innerHTML = '<div class="empty">No income or items planned yet. Add them on the Budget page.</div>';
     return;

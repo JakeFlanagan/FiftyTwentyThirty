@@ -51,6 +51,7 @@ export function renderTimeline(container, overview, { onEventClick, showBalance 
     <div class="legend">
       <span><i style="background:var(--ink)"></i>Bill</span>
       <span><i style="background:var(--grey)"></i>Spending</span>
+      <span><i style="background:#f4f4f1;border-left:4px double var(--grey)"></i>Transfer</span>
       <span><i style="background:var(--blue)"></i>Income</span>
       <span><i style="background:var(--red)"></i>Takes the account below zero</span>
       <span><i style="background:none;border:1px dashed var(--ink)"></i>No account set</span>

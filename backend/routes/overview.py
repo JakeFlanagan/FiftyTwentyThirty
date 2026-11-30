@@ -7,6 +7,7 @@ from backend.db import get_connection
 from backend.overview import build_overview
 from backend.routes.accounts import fetch_accounts
 from backend.routes.profiles import list_profile_rows
+from backend.routes.transfers import fetch_transfers, serialize as serialize_transfer
 
 overview_bp = Blueprint("overview", __name__)
 
@@ -43,6 +44,7 @@ def get_overview():
         f"SELECT id, profile_id, bucket, name, amount, account_id, {_SCHED} FROM line_items"
     ).fetchall()]
     accounts = fetch_accounts(conn)
+    transfers = [serialize_transfer(r) for r in fetch_transfers(conn)]
     conn.close()
 
-    return jsonify(build_overview(profiles, settings, income, items, accounts, date.today(), days))
+    return jsonify(build_overview(profiles, settings, income, items, accounts, date.today(), days, transfers))

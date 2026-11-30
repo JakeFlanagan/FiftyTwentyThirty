@@ -245,6 +245,7 @@ a:hover { color: #123663; }
 .ev.income { border-left-color: var(--blue); }
 .ev.income .amt { color: var(--blue); }
 .ev.wants { border-left-color: var(--grey); }
+.ev.transfer { border-left-color: var(--grey); border-left-style: double; border-left-width: 4px; background: #f4f4f1; }
 .ev.bad { border-left-color: var(--red); background: var(--red-bg); }
 .ev.bad .amt, .ev.bad .after { color: var(--red); }
 .ev.noacc { border-left-style: dashed; }

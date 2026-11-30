@@ -68,6 +68,14 @@ def next_occurrence(schedule, from_date, inclusive=True):
         if isinstance(anchor, str):
             anchor = date.fromisoformat(anchor)
         return _next_interval_weeks(anchor, schedule["interval_weeks"], from_date, inclusive)
+    if stype == "once":
+        # A one-off date (used by transfers). None once it has passed.
+        anchor = schedule["anchor_date"]
+        if isinstance(anchor, str):
+            anchor = date.fromisoformat(anchor)
+        if anchor > from_date or (inclusive and anchor == from_date):
+            return anchor
+        return None
     raise ValueError(f"unknown schedule type: {stype}")
 
 

@@ -22,7 +22,7 @@ export function formatNextDate(isoDate) {
   });
 }
 
-export function renderScheduleFields(container, existing, { allowNone = false } = {}) {
+export function renderScheduleFields(container, existing, { allowNone = false, allowOnce = false } = {}) {
   const sched = existing || (allowNone ? { type: "none" } : { type: "monthday", day: 1 });
   container.innerHTML = `
     <label class="field">Repeats
@@ -31,6 +31,7 @@ export function renderScheduleFields(container, existing, { allowNone = false } 
         <option value="monthday">Day of month</option>
         <option value="weekday_ordinal">Nth / last weekday of month</option>
         <option value="interval_weeks">Every N weeks</option>
+        ${allowOnce ? '<option value="once">Once, on a date</option>' : ""}
       </select>
     </label>
     <div id="sched-fields"></div>
@@ -56,6 +57,10 @@ export function renderScheduleFields(container, existing, { allowNone = false } 
         <label class="field">Weekday<select id="sched-weekday">
           ${WEEKDAYS.map((w, i) => `<option value="${i}" ${i === weekday ? "selected" : ""}>${w}</option>`).join("")}
         </select></label>
+      `;
+    } else if (type === "once") {
+      fieldsDiv.innerHTML = `
+        <label class="field">On<input id="sched-anchor" type="date" value="${values.anchor_date ?? ""}"></label>
       `;
     } else {
       fieldsDiv.innerHTML = `
@@ -84,6 +89,9 @@ export function readScheduleFields(container) {
       weekday: parseInt(container.querySelector("#sched-weekday").value, 10),
     };
   }
+  if (type === "once") {
+    return { type, anchor_date: container.querySelector("#sched-anchor").value };
+  }
   return {
     type,
     interval_weeks: parseInt(container.querySelector("#sched-interval").value, 10),
@@ -94,6 +102,9 @@ export function readScheduleFields(container) {
 export function describeSchedule(schedule) {
   if (schedule.type === "none") {
     return "No due date";
+  }
+  if (schedule.type === "once") {
+    return `Once, ${formatNextDate(schedule.anchor_date)}`;
   }
   if (schedule.type === "monthday") {
     return `${ordinal(schedule.day)} of every month`;
