@@ -60,7 +60,7 @@ Mix them freely: a bank that won't connect can still be imported from statements
 |---|---|---|
 | Typed in | Nothing. Confirm balances on the Accounts page. | none |
 | Statement import | Accounts > Import on any account. CSV, OFX or QFX. A CSV layout is set up once per bank and remembered. | none |
-| Starling | Create a personal access token at developer.starlingbank.com (Personal Access, after linking the account with the QR code in the app). Paste it in Accounts > Connect a bank. | none known |
+| Starling | Create a personal access token at developer.starlingbank.com (Personal Access, after linking the account with the QR code in the app). Paste it in Accounts > Connect a bank. Each Space (Bills Manager, spending, savings) can be linked as its own account, with its own balance and transactions. | none known |
 | Monzo | Create a confidential client at developers.monzo.com with redirect URL `PUBLIC_URL/api/connect/callback`; set `MONZO_CLIENT_ID` and `MONZO_CLIENT_SECRET`. After logging in, approve access in the Monzo app and press Check access. | every 90 days |
 | Enable Banking | Sign up at enablebanking.com, create an application, put its private key in `./data/enablebanking.pem`, set `ENABLE_BANKING_APP_ID`, and add `PUBLIC_URL/api/connect/callback` as a redirect URL. Activate it in restricted mode by linking your own accounts. | up to 90 days |
 

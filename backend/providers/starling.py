@@ -68,7 +68,8 @@ class Starling(Provider):
             uid, cat = a["accountUid"], a.get("defaultCategory", "")
             out.append({"id": f"acc:{uid}:{cat}", "name": a.get("name") or "Starling account", "kind": "account", "transactions": True})
             for sid, name, _bal in self._spaces(secrets, uid):
-                out.append({"id": sid, "name": f"Space: {name}", "kind": "space", "transactions": False})
+                # Each space is its own feed category, so it has its own transactions.
+                out.append({"id": sid, "name": f"Space: {name}", "kind": "space", "transactions": True})
         return out
 
     def balance(self, secrets, remote_id):
@@ -82,9 +83,11 @@ class Starling(Provider):
         raise ProviderError("Starling: that space no longer exists")
 
     def transactions(self, secrets, remote_id, since):
-        kind, account_uid, category = remote_id.split(":", 2)
-        if kind != "acc":
-            return []
+        """Feed for the main account (its default category) or for one space
+        (whose uid is its category). Directions are from that balance's point
+        of view: moving money into a space is OUT on the main account and IN
+        on the space."""
+        _kind, account_uid, category = remote_id.split(":", 2)
         start = datetime.combine(since, time.min, tzinfo=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
         end = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
         data = self._get(

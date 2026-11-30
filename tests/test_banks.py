@@ -81,6 +81,13 @@ def starling_http():
                  "counterPartyName": "PureGym", "status": "SETTLED"},
                 {"feedItemUid": "f2", "amount": {"minorUnits": 100}, "direction": "OUT", "transactionTime": f"{D(2)}T08:00:00.000Z",
                  "counterPartyName": "Declined", "status": "DECLINED"},
+                {"feedItemUid": "f3", "amount": {"minorUnits": 20000}, "direction": "OUT", "transactionTime": f"{D(4)}T07:00:00.000Z",
+                 "counterPartyName": "Holiday", "status": "SETTLED"},
+            ]}),
+        ("GET", "https://api.starlingbank.com/api/v2/feed/account/acc-1/category/g1/transactions-between"):
+            lambda p, b, h: (200, {"feedItems": [
+                {"feedItemUid": "g-f3", "amount": {"minorUnits": 20000}, "direction": "IN", "transactionTime": f"{D(4)}T07:00:00.000Z",
+                 "counterPartyName": "Personal", "status": "SETTLED"},
             ]}),
     })
 
@@ -102,14 +109,24 @@ def test_starling_connect_link_and_sync(client, people):
         "remote_id": "goal:acc-1:g1", "new": {"profile_id": people[1], "name": "Holiday", "role": "savings"},
     })
     result = client.post(f"/api/connections/{conn['id']}/sync").get_json()
-    assert result["ok"] and result["accounts"] == 2 and result["new_transactions"] == 1
+    assert result["ok"] and result["accounts"] == 2 and result["new_transactions"] == 3
 
     accounts = {a["name"]: a for a in client.get("/api/accounts").get_json()}
     assert accounts["Bills"]["balance"] == 212.75
     assert accounts["Bills"]["balance_source"] == "starling"
     assert accounts["Holiday"]["balance"] == 500.0
     txns = client.get(f"/api/accounts/{link['account_id']}/transactions").get_json()
-    assert [(t["amount"], t["description"]) for t in txns] == [(-24.99, "PureGym")]
+    assert [(t["amount"], t["description"]) for t in txns] == [(-24.99, "PureGym"), (-200.0, "Holiday")]
+    space_txns = client.get(f"/api/accounts/{accounts['Holiday']['id']}/transactions").get_json()
+    assert [(t["amount"], t["description"]) for t in space_txns] == [(200.0, "Personal")]
+
+    # A planned move from the main balance into the space matches on both sides.
+    client.post("/api/transfers", json={
+        "amount": 200, "from_account_id": link["account_id"], "to_account_id": accounts["Holiday"]["id"],
+        "schedule": {"type": "monthday", "day": (TODAY - timedelta(days=4)).day},
+    })
+    recent = [r for r in client.get("/api/overview").get_json()["recent"] if r["kind"] == "transfer"]
+    assert sorted(r["state"] for r in recent) == ["done", "done"]
 
     # Tokens are stored encrypted, never as plain text.
     from backend.db import get_connection
