@@ -3,13 +3,14 @@ from datetime import date
 from flask import Blueprint, jsonify, request
 
 from backend.db import get_connection
+from backend.routes.accounts import parse_account_id
 from backend import schedule as sched_mod
 
 line_items_bp = Blueprint("line_items", __name__)
 
 _COLUMNS = (
     "id, bucket, name, amount, status, schedule_type, schedule_day, "
-    "weekday, week_ordinal, interval_weeks, anchor_date, show_on_board"
+    "weekday, week_ordinal, interval_weeks, anchor_date, show_on_board, account_id"
 )
 _DEFAULT_SCHEDULE = {"type": "none"}
 
@@ -24,6 +25,7 @@ def _serialize(row):
         "id": row["id"], "bucket": row["bucket"], "name": row["name"], "amount": row["amount"],
         "status": row["status"], "schedule": sched, "next_date": next_date,
         "show_on_board": bool(row["show_on_board"]),
+        "account_id": row["account_id"],
     }
 
 
@@ -75,13 +77,17 @@ def create_line_item(profile_id):
     status = data.get("status", "normal")
     sched, show_on_board = _resolve_schedule_and_board(data)
     conn = get_connection()
+    account_id, error = parse_account_id(conn, data)
+    if error:
+        conn.close()
+        return jsonify({"error": error}), 400
     cursor = conn.execute(
         "INSERT INTO line_items (profile_id, bucket, name, amount, status, schedule_type, schedule_day, "
-        "weekday, week_ordinal, interval_weeks, anchor_date, show_on_board) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "weekday, week_ordinal, interval_weeks, anchor_date, show_on_board, account_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (profile_id, data["bucket"], data["name"], data["amount"], status,
          sched["type"], sched["day"], sched["weekday"], sched["week_ordinal"],
-         sched["interval_weeks"], sched["anchor_date"], show_on_board),
+         sched["interval_weeks"], sched["anchor_date"], show_on_board, account_id),
     )
     conn.commit()
     new_id = cursor.lastrowid
@@ -99,13 +105,17 @@ def update_line_item(profile_id, item_id):
     status = data.get("status", "normal")
     sched, show_on_board = _resolve_schedule_and_board(data)
     conn = get_connection()
+    account_id, error = parse_account_id(conn, data)
+    if error:
+        conn.close()
+        return jsonify({"error": error}), 400
     conn.execute(
         "UPDATE line_items SET bucket = ?, name = ?, amount = ?, status = ?, schedule_type = ?, "
         "schedule_day = ?, weekday = ?, week_ordinal = ?, interval_weeks = ?, anchor_date = ?, "
-        "show_on_board = ? WHERE id = ? AND profile_id = ?",
+        "show_on_board = ?, account_id = ? WHERE id = ? AND profile_id = ?",
         (data["bucket"], data["name"], data["amount"], status,
          sched["type"], sched["day"], sched["weekday"], sched["week_ordinal"],
-         sched["interval_weeks"], sched["anchor_date"], show_on_board, item_id, profile_id),
+         sched["interval_weeks"], sched["anchor_date"], show_on_board, account_id, item_id, profile_id),
     )
     conn.commit()
     row = conn.execute(f"SELECT {_COLUMNS} FROM line_items WHERE id = ?", (item_id,)).fetchone()

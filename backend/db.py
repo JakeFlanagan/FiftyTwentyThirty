@@ -133,7 +133,45 @@ def _migrate(conn):
     # from (unlike income_sources/settings, line_items never had a day
     # column), so backfill the monthday default explicitly.
     conn.execute("UPDATE line_items SET schedule_day = 1 WHERE schedule_type = 'monthday' AND schedule_day IS NULL")
+
+    # v2: profiles become people plus one household, and scheduled items can
+    # name the account they land in or leave from.
+    if "kind" not in _column_names(conn, "profiles"):
+        conn.execute("ALTER TABLE profiles ADD COLUMN kind TEXT NOT NULL DEFAULT 'person'")
+    for table in ("income_sources", "line_items"):
+        if "account_id" not in _column_names(conn, table):
+            conn.execute(
+                f"ALTER TABLE {table} ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL"
+            )
+    _ensure_household(conn)
     conn.commit()
+
+
+HOUSEHOLD_NAME = "Household"
+
+
+def create_profile_rows(conn, name, kind="person"):
+    cursor = conn.execute("INSERT INTO profiles (name, kind) VALUES (?, ?)", (name, kind))
+    profile_id = cursor.lastrowid
+    conn.execute(
+        "INSERT INTO settings (profile_id, schedule_day, theme) VALUES (?, 3, 'light')",
+        (profile_id,),
+    )
+    conn.execute(
+        "INSERT INTO pots (profile_id, name, balance, target, is_general) VALUES (?, 'General', 0, NULL, 1)",
+        (profile_id,),
+    )
+    return profile_id
+
+
+def _ensure_household(conn):
+    if conn.execute("SELECT 1 FROM profiles WHERE kind = 'household'").fetchone():
+        return
+    existing = conn.execute("SELECT id FROM profiles WHERE name = ?", (HOUSEHOLD_NAME,)).fetchone()
+    if existing:
+        conn.execute("UPDATE profiles SET kind = 'household' WHERE id = ?", (existing["id"],))
+    else:
+        create_profile_rows(conn, HOUSEHOLD_NAME, kind="household")
 
 
 def init_db():

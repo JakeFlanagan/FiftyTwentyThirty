@@ -1,0 +1,122 @@
+import * as api from "./api.js";
+import { escapeHtml } from "./state.js";
+import { money, sectionHead, shortDate, longDate } from "./format.js";
+import { describeSchedule } from "./schedule.js";
+import { renderTimeline } from "./timeline.js";
+import { flattenAccounts } from "./overview.js";
+import { openEventEditor, openIncomeModal, openLineItemModal } from "./editors.js";
+
+const RANGES = [14, 31, 62];
+let range = 31;
+
+export async function renderSchedulePage(container) {
+  const ov = await api.getOverview(range);
+  const profiles = ov.people.map(({ id, name, kind }) => ({ id, name, kind }));
+  const accounts = flattenAccounts(ov);
+  const accName = new Map(accounts.map((a) => [a.id, `${a.owner} ${a.name}`]));
+
+  const perPerson = await Promise.all(
+    profiles.map(async (p) => {
+      const [income, items, settings] = await Promise.all([api.getIncome(p.id), api.getLineItems(p.id), api.getSettings(p.id)]);
+      return { profile: p, income, items, settings };
+    })
+  );
+
+  const rows = [];
+  perPerson.forEach(({ profile, income, items, settings }) => {
+    income.forEach((x) => rows.push({ profile, kind: "income", label: "Income", x }));
+    items
+      .filter((x) => x.bucket !== "savings")
+      .forEach((x) => rows.push({ profile, kind: x.bucket, label: x.bucket === "needs" ? settings.needs_label : settings.wants_label, x, settings }));
+  });
+  rows.sort((a, b) => {
+    const da = a.x.next_date || "9999";
+    const db = b.x.next_date || "9999";
+    return da === db ? a.x.name.localeCompare(b.x.name) : da < db ? -1 : 1;
+  });
+
+  const firstPerson = profiles[0] ? profiles[0].id : null;
+
+  container.innerHTML = `
+    <section class="section">
+      ${sectionHead(
+        1,
+        "Timeline",
+        `<div class="section-tools">
+          <div class="person-tabs" role="group" aria-label="Range">
+            ${RANGES.map((r) => `<button type="button" data-range="${r}" aria-pressed="${r === range}">${r} days</button>`).join("")}
+          </div>
+        </div>`
+      )}
+      <p class="section-note">${longDate(ov.start)} to ${longDate(ov.end)}. Click any item to change it; balances run forward from today's figures.</p>
+      <div id="sp-timeline" class="section"></div>
+    </section>
+    <section class="section">
+      ${sectionHead(
+        2,
+        "Scheduled items",
+        `<div class="section-tools">
+          <button type="button" class="btn" id="sp-add-income">Add income</button>
+          <button type="button" class="btn" id="sp-add-bill">Add bill</button>
+          <button type="button" class="btn" id="sp-add-spend">Add spending item</button>
+        </div>`
+      )}
+      ${
+        rows.length
+          ? `<div class="scroll-x"><table class="lt">
+        <thead><tr><th>Next</th><th>Person</th><th>Item</th><th>Type</th><th>Repeats</th><th>Account</th><th class="num">Amount £</th></tr></thead>
+        <tbody>
+          ${rows
+            .map(
+              (r, i) => `
+            <tr class="clickable" data-row="${i}">
+              <td class="mono">${r.x.next_date ? shortDate(r.x.next_date) : "<span class='muted'>undated</span>"}</td>
+              <td>${escapeHtml(r.profile.name)}</td>
+              <td>${escapeHtml(r.x.name)}</td>
+              <td>${escapeHtml(r.label)}</td>
+              <td class="muted">${describeSchedule(r.x.schedule)}</td>
+              <td>${r.x.account_id ? escapeHtml(accName.get(r.x.account_id) || "") : '<span class="amber">none</span>'}</td>
+              <td class="num ${r.kind === "income" ? "blue" : ""}">${money(r.kind === "income" ? r.x.amount : -r.x.amount, { sign: true })}</td>
+            </tr>`
+            )
+            .join("")}
+        </tbody>
+      </table></div>`
+          : '<div class="empty">Nothing scheduled yet. Add income and bills with the buttons above.</div>'
+      }
+    </section>`;
+
+  renderTimeline(container.querySelector("#sp-timeline"), ov, {
+    onEventClick: (e) => openEventEditor(e, profiles, accounts),
+  });
+
+  container.querySelectorAll("[data-range]").forEach((b) =>
+    b.addEventListener("click", () => {
+      range = parseInt(b.dataset.range, 10);
+      renderSchedulePage(container);
+    })
+  );
+
+  container.querySelectorAll("[data-row]").forEach((tr) =>
+    tr.addEventListener("click", () => {
+      const r = rows[parseInt(tr.dataset.row, 10)];
+      if (r.kind === "income") {
+        openIncomeModal({ profiles, accounts, profileId: r.profile.id, existing: r.x });
+      } else {
+        const s = r.settings;
+        const labels = { needs: s.needs_label, wants: s.wants_label, savings: s.savings_label };
+        openLineItemModal({ profiles, accounts, profileId: r.profile.id, bucket: r.x.bucket, labels, existing: r.x });
+      }
+    })
+  );
+
+  container.querySelector("#sp-add-income").addEventListener("click", () =>
+    openIncomeModal({ profiles, accounts, profileId: firstPerson, choosePerson: true })
+  );
+  container.querySelector("#sp-add-bill").addEventListener("click", () =>
+    openLineItemModal({ profiles, accounts, profileId: firstPerson, bucket: "needs", choosePerson: true })
+  );
+  container.querySelector("#sp-add-spend").addEventListener("click", () =>
+    openLineItemModal({ profiles, accounts, profileId: firstPerson, bucket: "wants", choosePerson: true })
+  );
+}

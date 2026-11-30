@@ -1,13 +1,25 @@
 def test_list_profiles_returns_fixture_profiles(client):
     resp = client.get("/api/profiles")
     assert resp.status_code == 200
-    names = sorted(p["name"] for p in resp.get_json())
-    assert names == ["Profile A", "Profile B"]
+    body = resp.get_json()
+    assert [(p["name"], p["kind"]) for p in body] == [
+        ("Profile A", "person"), ("Profile B", "person"), ("Household", "household"),
+    ]
 
 
-def test_list_profiles_includes_pin_enabled_flag(client):
-    resp = client.get("/api/profiles")
-    assert all(p["pin_enabled"] is False for p in resp.get_json())
+def test_household_cannot_be_deleted(client):
+    household = client.get("/api/profiles").get_json()[-1]
+    resp = client.delete(f"/api/profiles/{household['id']}")
+    assert resp.status_code == 400
+
+
+def test_rename_profile(client):
+    profile_id = client.get("/api/profiles").get_json()[0]["id"]
+    resp = client.put(f"/api/profiles/{profile_id}", json={"name": "Jake"})
+    assert resp.status_code == 200
+    assert resp.get_json()["name"] == "Jake"
+    clash = client.put(f"/api/profiles/{profile_id}", json={"name": "Profile B"})
+    assert clash.status_code == 400
 
 
 def test_create_profile_adds_settings_and_general_pot(client):
@@ -24,7 +36,6 @@ def test_create_profile_adds_settings_and_general_pot(client):
         "week_ordinal": None, "interval_weeks": None, "anchor_date": None,
     }
     assert settings["theme"] == "light"
-    assert settings["pin_enabled"] is False
     assert "next_date" in settings
     assert settings["needs_pct"] == 0.5
     assert settings["wants_pct"] == 0.3

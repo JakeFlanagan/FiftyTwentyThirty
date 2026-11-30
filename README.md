@@ -1,25 +1,26 @@
 # FiftyTwentyThirty
 
-Self-hosted 50/30/20 monthly allocation planner, one profile per person. Each profile lists
-bills, wants, and savings as line items under three buckets and tracks savings pot balances
-separately. This is a planner, not a transaction ledger: no history, no receipts,
-current-month plan only.
+Self-hosted household accounts manager. One person (the household's "accountant") signs in and
+looks after everyone's money: each person's bank accounts, income, bills, spending and savings,
+plus a household record for joint accounts and joint bills. Every person keeps their own
+budget cycle and 50/30/20-style split.
 
 ## Features
 
-- **Recurring schedules** - income sources and needs/wants line items can repeat on a day of
-  month, an Nth or last weekday of month, every N weeks from an anchor date, or carry no due
-  date at all. Each shows its next occurrence at a glance. Savings items are assignments, not
-  bills, so they never carry a schedule.
-- **Notice board** - the first tab. Pins every income payday plus any needs/wants item due
-  before the next reset date, soonest first. Items with no due date can still show up permanently
-  via a "Show on Notice Board" checkbox.
-- **Configurable budget split** - the needs/wants/savings percentages default to 50/30/20 but
-  are adjustable per profile under Settings, and the three bucket names can be renamed too
-  (e.g. "Bills" and "Spending" instead of "Needs" and "Wants").
-- **Burn rate calculator** - the calculator icon in the header, usable from any screen.
-- **PIN lock** - optional 6-digit PIN per profile, set at creation or later under Settings (see
-  below).
+- **Overview** - a status card per person, an exceptions list (an account that will go below
+  zero before its next top-up, balances that haven't been confirmed for a week, plans that
+  exceed income, scheduled items with no account), a 14-day timeline, balances and the cycle
+  budget for everyone at once.
+- **Timeline** - one lane per person, one column per day. Every scheduled income and bill
+  shows its amount and the account's running balance afterwards; anything that takes an
+  account below zero is flagged. Click an item to edit it. The Schedule page shows 14, 31 or
+  62 days plus the full list of scheduled items.
+- **Accounts** - each account belongs to a person or the household and has a role (income,
+  bills, spending, savings, other). Balances are entered by hand for now.
+- **Recurring schedules** - day of month, Nth or last weekday of month, or every N weeks from
+  an anchor date. Savings items are allocations, so they never carry a date.
+- **Configurable split and bucket names** per person, under Settings.
+- **CSV import/export** per person, same format as v1.
 
 ## Running it
 
@@ -27,17 +28,20 @@ current-month plan only.
 docker compose up -d
 ```
 
-Open `http://localhost:5000`. Pick a profile on the profile picker screen, or add one with the
-**+** button if none exist yet; the choice is remembered in your browser. Each profile can
-optionally require a 6-digit PIN (set it when creating the profile, or later under Settings) -
-this is a privacy screen for the UI, not real authentication, so only run this on a trusted LAN.
-If a PIN is forgotten, the "Forgot PIN?" link on the lock screen accepts the `PIN_RESET_KEY`
-set below to clear it. Each profile has its own **Delete this profile** button under Settings
-if you want to remove one later.
+Open `http://localhost:5000`. On first run you'll be asked for the `SETUP_KEY` from
+`docker-compose.yml` and a new password (10+ characters). After that it's a normal sign-in.
+There's one login: whoever runs the household's accounts. The people whose money is managed
+(and the household itself, for joint accounts and bills) are records, not users.
 
-Set `PIN_RESET_KEY` in `docker-compose.yml` to your own secret before exposing this beyond your
-own machine; without it, the "Forgot PIN?" flow is disabled and a forgotten PIN can only be
-cleared by editing `./data/budget.db` directly.
+- `SETUP_KEY` sets the first password and resets a forgotten one from the sign-in screen.
+  Leave it set to something long and private.
+- `SECRET_KEY` (optional) signs the session cookie. If unset, one is generated and kept in
+  `./data/secret_key`.
+- `COOKIE_SECURE` defaults to `1`, so the session cookie only travels over https. Set it to
+  `0` if you browse to the app over plain http on your LAN.
+
+Five failed sign-ins lock the login for five minutes. Changing the password signs out every
+other browser.
 
 Data lives in `./data/budget.db` on the host, bind-mounted into the container. `docker compose
 down` does not touch that directory; deleting `./data` would, if you ever want a clean slate.

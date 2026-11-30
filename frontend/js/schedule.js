@@ -25,7 +25,7 @@ export function formatNextDate(isoDate) {
 export function renderScheduleFields(container, existing, { allowNone = false } = {}) {
   const sched = existing || (allowNone ? { type: "none" } : { type: "monthday", day: 1 });
   container.innerHTML = `
-    <label>Repeats
+    <label class="field">Repeats
       <select id="sched-type">
         ${allowNone ? '<option value="none">No due date</option>' : ""}
         <option value="monthday">Day of month</option>
@@ -44,23 +44,23 @@ export function renderScheduleFields(container, existing, { allowNone = false } 
       fieldsDiv.innerHTML = "";
     } else if (type === "monthday") {
       fieldsDiv.innerHTML = `
-        <label>Day of month<input id="sched-day" type="number" min="1" max="31" value="${values.day ?? 1}"></label>
+        <label class="field">Day of month<input id="sched-day" type="number" min="1" max="31" value="${values.day ?? 1}"></label>
       `;
     } else if (type === "weekday_ordinal") {
       const weekOrdinal = values.week_ordinal ?? 1;
       const weekday = values.weekday ?? 0;
       fieldsDiv.innerHTML = `
-        <label>Which<select id="sched-ordinal">
+        <label class="field">Which<select id="sched-ordinal">
           ${[1, 2, 3, 4, -1].map((o) => `<option value="${o}" ${o === weekOrdinal ? "selected" : ""}>${ORDINAL_LABELS[o]}</option>`).join("")}
         </select></label>
-        <label>Weekday<select id="sched-weekday">
+        <label class="field">Weekday<select id="sched-weekday">
           ${WEEKDAYS.map((w, i) => `<option value="${i}" ${i === weekday ? "selected" : ""}>${w}</option>`).join("")}
         </select></label>
       `;
     } else {
       fieldsDiv.innerHTML = `
-        <label>Every<input id="sched-interval" type="number" min="1" value="${values.interval_weeks ?? 4}"> weeks</label>
-        <label>Starting on<input id="sched-anchor" type="date" value="${values.anchor_date ?? ""}"></label>
+        <label class="field">Every<input id="sched-interval" type="number" min="1" value="${values.interval_weeks ?? 4}"> weeks</label>
+        <label class="field">Starting on<input id="sched-anchor" type="date" value="${values.anchor_date ?? ""}"></label>
       `;
     }
   }

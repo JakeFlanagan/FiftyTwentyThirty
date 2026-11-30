@@ -1,23 +1,28 @@
-const PROFILE_KEY = "budgetProfile";
+const FOCUS_KEY = "faFocusPerson";
 const listeners = [];
 
-export function escapeHtml(str) {
+export function escapeHtml(value) {
   const div = document.createElement("div");
-  div.textContent = str;
+  div.textContent = value == null ? "" : String(value);
   return div.innerHTML;
 }
 
-export function getProfile() {
-  const raw = localStorage.getItem(PROFILE_KEY);
-  return raw ? JSON.parse(raw) : null;
+// The person last opened on the Budget page, remembered per browser.
+export function getFocusPerson() {
+  try {
+    const raw = localStorage.getItem(FOCUS_KEY);
+    return raw ? parseInt(raw, 10) : null;
+  } catch {
+    return null;
+  }
 }
 
-export function setProfile(id, name) {
-  localStorage.setItem(PROFILE_KEY, JSON.stringify({ id, name }));
-}
-
-export function clearProfile() {
-  localStorage.removeItem(PROFILE_KEY);
+export function setFocusPerson(id) {
+  try {
+    localStorage.setItem(FOCUS_KEY, String(id));
+  } catch {
+    /* storage unavailable: nothing to remember */
+  }
 }
 
 export function onChange(callback) {

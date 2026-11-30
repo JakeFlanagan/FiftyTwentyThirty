@@ -7,7 +7,10 @@ services:
     volumes:
       - ./data:/data
     environment:
-      PIN_RESET_KEY: change-this-to-your-own-secret
+      # Needed once to set the login password, and again to reset a forgotten one.
+      SETUP_KEY: change-this-to-your-own-secret
+      # Set to 0 only when serving over plain http (e.g. http://localhost).
+      COOKIE_SECURE: "1"
     restart: unless-stopped
 
 networks:

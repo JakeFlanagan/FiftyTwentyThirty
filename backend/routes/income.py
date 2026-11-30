@@ -3,11 +3,12 @@ from datetime import date
 from flask import Blueprint, jsonify, request
 
 from backend.db import get_connection
+from backend.routes.accounts import parse_account_id
 from backend import schedule as sched_mod
 
 income_bp = Blueprint("income", __name__)
 
-_COLUMNS = "id, name, amount, schedule_type, schedule_day, weekday, week_ordinal, interval_weeks, anchor_date"
+_COLUMNS = "id, name, amount, schedule_type, schedule_day, weekday, week_ordinal, interval_weeks, anchor_date, account_id"
 
 
 def _serialize(row):
@@ -16,6 +17,7 @@ def _serialize(row):
     return {
         "id": row["id"], "name": row["name"], "amount": row["amount"],
         "schedule": sched, "next_date": next_date.isoformat(),
+        "account_id": row["account_id"],
     }
 
 
@@ -36,11 +38,15 @@ def create_income(profile_id):
     data = request.get_json()
     sched = sched_mod.normalize_schedule(data["schedule"])
     conn = get_connection()
+    account_id, error = parse_account_id(conn, data)
+    if error:
+        conn.close()
+        return jsonify({"error": error}), 400
     cursor = conn.execute(
-        "INSERT INTO income_sources (profile_id, name, amount, schedule_type, schedule_day, weekday, week_ordinal, interval_weeks, anchor_date) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO income_sources (profile_id, name, amount, schedule_type, schedule_day, weekday, week_ordinal, interval_weeks, anchor_date, account_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (profile_id, data["name"], data["amount"], sched["type"], sched["day"], sched["weekday"],
-         sched["week_ordinal"], sched["interval_weeks"], sched["anchor_date"]),
+         sched["week_ordinal"], sched["interval_weeks"], sched["anchor_date"], account_id),
     )
     conn.commit()
     new_id = cursor.lastrowid
@@ -54,11 +60,15 @@ def update_income(profile_id, income_id):
     data = request.get_json()
     sched = sched_mod.normalize_schedule(data["schedule"])
     conn = get_connection()
+    account_id, error = parse_account_id(conn, data)
+    if error:
+        conn.close()
+        return jsonify({"error": error}), 400
     conn.execute(
         "UPDATE income_sources SET name = ?, amount = ?, schedule_type = ?, schedule_day = ?, weekday = ?, "
-        "week_ordinal = ?, interval_weeks = ?, anchor_date = ? WHERE id = ? AND profile_id = ?",
+        "week_ordinal = ?, interval_weeks = ?, anchor_date = ?, account_id = ? WHERE id = ? AND profile_id = ?",
         (data["name"], data["amount"], sched["type"], sched["day"], sched["weekday"],
-         sched["week_ordinal"], sched["interval_weeks"], sched["anchor_date"], income_id, profile_id),
+         sched["week_ordinal"], sched["interval_weeks"], sched["anchor_date"], account_id, income_id, profile_id),
     )
     conn.commit()
     row = conn.execute(f"SELECT {_COLUMNS} FROM income_sources WHERE id = ?", (income_id,)).fetchone()

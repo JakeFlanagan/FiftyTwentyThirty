@@ -8,8 +8,8 @@ def test_init_db_creates_empty_schema(tmp_path, monkeypatch):
     init_db()
     conn = get_connection()
 
-    count = conn.execute("SELECT COUNT(*) AS n FROM profiles").fetchone()["n"]
-    assert count == 0
+    rows = conn.execute("SELECT name, kind FROM profiles").fetchall()
+    assert [(r["name"], r["kind"]) for r in rows] == [("Household", "household")]
 
     conn.close()
 
@@ -20,7 +20,7 @@ def test_init_db_is_idempotent(tmp_path, monkeypatch):
     init_db()
     conn = get_connection()
     count = conn.execute("SELECT COUNT(*) AS n FROM profiles").fetchone()["n"]
-    assert count == 0
+    assert count == 1
     conn.close()
 
 
@@ -94,3 +94,9 @@ def test_init_db_migrates_old_schema_in_place(tmp_path, monkeypatch):
     assert line_item_row["schedule_type"] == "monthday"
     assert line_item_row["schedule_day"] == 1
     assert line_item_row["show_on_board"] == 0
+    assert line_item_row["account_id"] is None
+
+    conn = get_connection()
+    kinds = {r["name"]: r["kind"] for r in conn.execute("SELECT name, kind FROM profiles")}
+    conn.close()
+    assert kinds == {"Existing": "person", "Household": "household"}

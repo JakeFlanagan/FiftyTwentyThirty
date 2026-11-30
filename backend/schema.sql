@@ -1,6 +1,7 @@
 CREATE TABLE IF NOT EXISTS profiles (
     id INTEGER PRIMARY KEY,
-    name TEXT NOT NULL UNIQUE
+    name TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL DEFAULT 'person' CHECK (kind IN ('person','household'))
 );
 
 CREATE TABLE IF NOT EXISTS income_sources (
@@ -13,7 +14,8 @@ CREATE TABLE IF NOT EXISTS income_sources (
     weekday INTEGER,
     week_ordinal INTEGER,
     interval_weeks INTEGER,
-    anchor_date TEXT
+    anchor_date TEXT,
+    account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS line_items (
@@ -29,7 +31,8 @@ CREATE TABLE IF NOT EXISTS line_items (
     week_ordinal INTEGER,
     interval_weeks INTEGER,
     anchor_date TEXT,
-    show_on_board INTEGER NOT NULL DEFAULT 0
+    show_on_board INTEGER NOT NULL DEFAULT 0,
+    account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS pots (
@@ -58,4 +61,21 @@ CREATE TABLE IF NOT EXISTS settings (
     needs_label TEXT NOT NULL DEFAULT 'Needs',
     wants_label TEXT NOT NULL DEFAULT 'Wants',
     savings_label TEXT NOT NULL DEFAULT 'Savings'
+);
+
+CREATE TABLE IF NOT EXISTS accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile_id INTEGER NOT NULL REFERENCES profiles(id),
+    name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'other' CHECK (role IN ('income','bills','spending','savings','other')),
+    bank TEXT NOT NULL DEFAULT '',
+    balance REAL NOT NULL DEFAULT 0,
+    balance_updated TEXT,
+    sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS app_user (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    password_hash TEXT NOT NULL,
+    session_gen INTEGER NOT NULL DEFAULT 1
 );
