@@ -1,6 +1,7 @@
-export function openModal(bodyHtml, onMount) {
+export function openModal(bodyHtml, onMount, { wide = false } = {}) {
   const overlay = document.getElementById("modal-overlay");
   const body = document.getElementById("modal-body");
+  overlay.querySelector(".modal").classList.toggle("wide", wide);
   body.innerHTML = bodyHtml;
   overlay.classList.remove("hidden");
   if (onMount) onMount(body);

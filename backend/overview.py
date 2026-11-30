@@ -6,6 +6,7 @@ Pure functions over plain dicts so the maths can be tested without Flask.
 from datetime import date, timedelta
 
 from backend import calculations as calc
+from backend import reconcile
 from backend import schedule as sched_mod
 
 BUCKETS = ("needs", "wants", "savings")
@@ -87,6 +88,11 @@ def apply_running_balances(events, accounts):
     lows = {}
     for e in events:
         acc = e["account_id"]
+        if e.get("done") and acc in running:
+            # Already went through and is in today's balance.
+            e["balance_after"] = running[acc]
+            e["below_zero"] = False
+            continue
         if acc is None or acc not in running:
             e["balance_after"] = None
             e["below_zero"] = False
@@ -177,9 +183,61 @@ def suggest_source(short_acc, need, accounts, mins):
     return candidates[0] if candidates else None
 
 
-def build_exceptions(profiles, accounts, events, lows, mins, budgets, today):
-    names = {p["id"]: p["name"] for p in profiles}
+_RENEW_WARN_DAYS = 14
+
+
+def connection_exceptions(connections, names, today):
     out = []
+    for c in connections:
+        pid = c.get("profile_id")
+        if pid is None:
+            continue
+        label = c.get("label") or c["provider"]
+        base = {"profile_id": pid, "person": names[pid], "figure": None, "account_id": None, "connection_id": c["id"]}
+        until = date.fromisoformat(c["valid_until"][:10]) if c.get("valid_until") else None
+        if c["status"] == "expired" or (until and until < today):
+            out.append({**base, "level": "action", "type": "Reconnect",
+                        "detail": f"{label} connection has lapsed, so balances there are no longer updating",
+                        "action": "Renew it on the Accounts page and approve in the bank's app"})
+        elif c["status"] == "awaiting_approval":
+            out.append({**base, "level": "check", "type": "Approve",
+                        "detail": f"{label} is waiting for access to be approved in the app",
+                        "action": "Approve it in the app, then press Sync on the Accounts page"})
+        elif until and (until - today).days <= _RENEW_WARN_DAYS:
+            days = (until - today).days
+            out.append({**base, "level": "check", "type": "Renewal",
+                        "detail": f"{label} connection expires on {_fmt_day(until)}",
+                        "action": "Renew it on the Accounts page", "figure_text": f"{days} days"})
+        if c["status"] == "error" and c.get("last_error"):
+            out.append({**base, "level": "check", "type": "Sync failed", "detail": c["last_error"][:200],
+                        "action": "Press Sync on the Accounts page to retry"})
+    return out
+
+
+def missed_exceptions(missed_events, accounts, names):
+    acc_by_id = {a["id"]: a for a in accounts}
+    out = []
+    for e in missed_events:
+        acc = acc_by_id.get(e["account_id"])
+        acc_name = f"{acc['owner']} {acc['name']}" if acc else "the account"
+        if e["kind"] == "transfer":
+            kind, action = "Missed transfer", "Make the transfer, or dismiss if it went another way"
+        elif e["kind"] == "income":
+            kind, action = "Missed income", "Chase it up, or dismiss if it arrived elsewhere"
+        else:
+            kind, action = "Missed payment", "Check with the bank or payee, or dismiss if it's handled"
+        out.append({
+            "level": "check", "type": kind, "profile_id": e["profile_id"], "person": names[e["profile_id"]],
+            "detail": f"{e['name']} {_gbp(abs(e['amount']))} due {_fmt_day(e['date'])} hasn't shown up in {acc_name}",
+            "action": action, "figure": e["amount"], "account_id": e["account_id"],
+            "dismiss_key": reconcile.event_key(e),
+        })
+    return out
+
+
+def build_exceptions(profiles, accounts, events, lows, mins, budgets, today, extra=()):
+    names = {p["id"]: p["name"] for p in profiles}
+    out = list(extra)
 
     for acc in accounts:
         low = lows.get(acc["id"])
@@ -258,11 +316,47 @@ def cross_person_transfers(transfers, profile_id):
     return tin, tout
 
 
-def build_overview(profiles, settings, income, items, accounts, today, days, transfers=()):
+def build_overview(profiles, settings, income, items, accounts, today, days, transfers=(),
+                   transactions=(), connections=(), dismissed=()):
     start = today
     end = today + timedelta(days=days)
+    names = {p["id"]: p["name"] for p in profiles}
+
+    # What should have happened recently, and what actually did.
+    past = build_events(profiles, income, items, today - timedelta(days=reconcile.LOOKBACK_DAYS),
+                        today + timedelta(days=1), transfers)
+    matches = reconcile.match(past, transactions)
+    missed_events = reconcile.missed(past, matches, accounts, today, set(dismissed))
+    missed_keys = {reconcile.event_key(e) for e in missed_events}
+
     events = build_events(profiles, income, items, start, end, transfers)
+    for e in events:
+        e["done"] = e["date"] == today and reconcile.event_key(e) in matches
     lows, mins = apply_running_balances(events, accounts)
+
+    through = {a["id"]: a.get("txn_through") for a in accounts}
+    recent = []
+    for e in past:
+        if e["date"] >= today:
+            continue
+        key = reconcile.event_key(e)
+        t = matches.get(key)
+        if t:
+            state = "done"
+        elif key in missed_keys:
+            state = "missed"
+        elif key in set(dismissed):
+            state = "dismissed"
+        else:
+            state = "pending" if through.get(e["account_id"]) else "no data"
+        recent.append({
+            "date": e["date"].isoformat(), "profile_id": e["profile_id"], "person": e["person"],
+            "kind": e["kind"], "name": e["name"], "amount": e["amount"], "account_id": e["account_id"],
+            "state": state, "key": key,
+            "actual": {"date": t["date"].isoformat() if isinstance(t["date"], date) else t["date"],
+                       "amount": t["amount"], "description": t.get("description", "")} if t else None,
+        })
+    recent.sort(key=lambda r: r["date"], reverse=True)
 
     budgets = {}
     for p in profiles:
@@ -273,7 +367,8 @@ def build_overview(profiles, settings, income, items, accounts, today, days, tra
             [i for i in items if i["profile_id"] == p["id"]],
             tin, tout,
         )
-    exceptions = build_exceptions(profiles, accounts, events, lows, mins, budgets, today)
+    extra = missed_exceptions(missed_events, accounts, names) + connection_exceptions(connections, names, today)
+    exceptions = build_exceptions(profiles, accounts, events, lows, mins, budgets, today, extra)
 
     acc_by_id = {a["id"]: a for a in accounts}
     next_event = {}
@@ -323,5 +418,6 @@ def build_overview(profiles, settings, income, items, accounts, today, days, tra
             "budget": combine_budgets(list(budgets.values())),
         },
         "events": events,
+        "recent": recent,
         "exceptions": exceptions,
     }

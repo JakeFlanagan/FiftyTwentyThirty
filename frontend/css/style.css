@@ -398,3 +398,16 @@ input.num-input { font-family: var(--mono); text-align: right; }
   .lane { grid-template-columns: 84px repeat(var(--days), minmax(76px, 1fr)); }
 }
 .scroll-x > table { min-width: 640px; }
+
+.ev.done { opacity: 0.55; }
+.ev.done .amt::after { content: " \2713"; }
+.pill { display: inline-block; font-size: 11px; padding: 1px 6px; border: 1px solid var(--rule); background: var(--band-soft); color: var(--muted); white-space: nowrap; }
+.pill.ok { border-color: #b9c9e0; background: var(--blue-bg); color: var(--blue); }
+.pill.warn { border-color: #e4cfa5; background: var(--amber-bg); color: var(--amber); }
+.pill.bad { border-color: #e2b7b3; background: var(--red-bg); color: var(--red); }
+.modal.wide { max-width: 860px; }
+.choice { display: flex; flex-direction: column; gap: 8px; }
+.choice label { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--rule); padding: 10px 12px; cursor: pointer; background: var(--sheet); }
+.choice label.disabled { opacity: 0.55; cursor: not-allowed; }
+.choice input { margin-top: 3px; }
+.tiny { font-size: 12px; }

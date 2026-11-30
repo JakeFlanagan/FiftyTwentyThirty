@@ -39,6 +39,9 @@ def get_connection():
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    # The background sync writes from a second process; wait for its lock
+    # rather than failing straight away.
+    conn.execute("PRAGMA busy_timeout = 5000")
     # Routes close their own connection on success, but an exception mid-route
     # skips that and leaves an open write transaction holding the database lock
     # until the worker restarts. Track every connection opened in a request so
@@ -143,6 +146,19 @@ def _migrate(conn):
             conn.execute(
                 f"ALTER TABLE {table} ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL"
             )
+    # Phase 3: accounts can be fed by a bank connection or by imported files.
+    account_cols = _column_names(conn, "accounts")
+    for col, ddl in (
+        ("connection_id", "INTEGER REFERENCES connections(id) ON DELETE SET NULL"),
+        ("external_id", "TEXT"),
+        ("balance_source", "TEXT NOT NULL DEFAULT 'manual'"),
+        ("txn_through", "TEXT"),
+    ):
+        if col not in account_cols:
+            conn.execute(f"ALTER TABLE accounts ADD COLUMN {col} {ddl}")
+    if "bank" not in _column_names(conn, "connections"):
+        conn.execute("ALTER TABLE connections ADD COLUMN bank TEXT")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_transactions_account_date ON transactions(account_id, date)")
     _ensure_household(conn)
     conn.commit()
 

@@ -93,3 +93,41 @@ CREATE TABLE IF NOT EXISTS transfers (
     interval_weeks INTEGER,
     anchor_date TEXT
 );
+
+CREATE TABLE IF NOT EXISTS connections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider TEXT NOT NULL CHECK (provider IN ('enablebanking','starling','monzo')),
+    label TEXT NOT NULL DEFAULT '',
+    bank TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    oauth_state TEXT,
+    secrets TEXT,
+    remote_accounts TEXT NOT NULL DEFAULT '[]',
+    valid_until TEXT,
+    last_sync TEXT,
+    last_error TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS transactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    external_id TEXT NOT NULL,
+    date TEXT NOT NULL,
+    amount REAL NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'booked',
+    source TEXT NOT NULL,
+    UNIQUE (account_id, external_id)
+);
+
+CREATE TABLE IF NOT EXISTS import_formats (
+    signature TEXT PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    mapping TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS dismissals (
+    key TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);

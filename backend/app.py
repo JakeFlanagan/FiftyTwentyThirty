@@ -12,16 +12,19 @@ from backend.routes.profiles import profiles_bp
 from backend.routes.settings import settings_bp
 from backend.routes.summary import summary_bp
 from backend.routes.transfers import transfers_bp
+from backend.routes.connections import connections_bp
+from backend.routes.statements import statements_bp
 
 
 def create_app():
     app = Flask(__name__, static_folder="../frontend", static_url_path="")
+    app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
     init_db()
     app.teardown_appcontext(close_connections)
     auth.configure(app)
 
     for bp in (profiles_bp, settings_bp, income_bp, line_items_bp, pots_bp, summary_bp,
-               csv_bp, accounts_bp, overview_bp, transfers_bp):
+               csv_bp, accounts_bp, overview_bp, transfers_bp, connections_bp, statements_bp):
         app.register_blueprint(bp)
 
     @app.route("/")

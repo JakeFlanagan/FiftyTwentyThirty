@@ -31,7 +31,7 @@ export function renderTimeline(container, overview, { onEventClick, showBalance 
           const chips = idx
             .map((i) => {
               const e = events[i];
-              const cls = ["ev", e.kind, e.below_zero ? "bad" : "", e.account_id == null ? "noacc" : ""].join(" ");
+              const cls = ["ev", e.kind, e.below_zero ? "bad" : "", e.account_id == null ? "noacc" : "", e.done ? "done" : ""].join(" ");
               const after = showBalance && e.balance_after != null ? `<div class="after">→ ${money(e.balance_after)}</div>` : "";
               const title = `${e.name}: ${money(e.amount, { sign: true })}${e.account_name ? ` · ${e.account_name}` : " · no account"}`;
               return `<button type="button" class="${cls}" data-ev="${i}" title="${escapeHtml(title)}"><div>${escapeHtml(e.name)}</div><div class="amt">${money(e.amount, { sign: true })}</div>${after}</button>`;

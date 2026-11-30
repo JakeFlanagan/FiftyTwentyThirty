@@ -54,6 +54,25 @@ export const createTransfer = (data) => request("/api/transfers", json("POST", d
 export const updateTransfer = (id, data) => request(`/api/transfers/${id}`, json("PUT", data));
 export const deleteTransfer = (id) => request(`/api/transfers/${id}`, { method: "DELETE" });
 
+// Bank connections
+export const getProviders = () => request("/api/connections/providers");
+export const getBanks = (country = "GB") => request(`/api/connections/enablebanking/banks?country=${country}`);
+export const getConnections = () => request("/api/connections");
+export const createConnection = (provider, params) => request("/api/connections", json("POST", { provider, params }));
+export const renewConnection = (id, params) => request(`/api/connections/${id}/renew`, json("POST", { params }));
+export const refreshRemoteAccounts = (id) => request(`/api/connections/${id}/accounts`, { method: "POST" });
+export const linkRemote = (id, body) => request(`/api/connections/${id}/link`, json("POST", body));
+export const unlinkAccount = (accountId) => request(`/api/accounts/${accountId}/unlink`, { method: "POST" });
+export const syncConnection = (id) => request(`/api/connections/${id}/sync`, { method: "POST" });
+export const syncAll = () => request("/api/sync", { method: "POST" });
+export const deleteConnection = (id) => request(`/api/connections/${id}`, { method: "DELETE" });
+
+// Statements and transactions
+export const previewStatement = (accountId, body) => request(`/api/accounts/${accountId}/statement/preview`, json("POST", body));
+export const importStatement = (accountId, body) => request(`/api/accounts/${accountId}/statement/import`, json("POST", body));
+export const getTransactions = (accountId, limit = 60) => request(`/api/accounts/${accountId}/transactions?limit=${limit}`);
+export const dismiss = (key) => request("/api/dismissals", json("POST", { key }));
+
 // Per-person settings
 export const getSettings = (pid) => request(`/api/profiles/${pid}/settings`);
 export const updateSchedule = (pid, schedule) => request(`/api/profiles/${pid}/settings/schedule`, json("PUT", { schedule }));

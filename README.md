@@ -51,6 +51,33 @@ other browser.
 Data lives in `./data/budget.db` on the host, bind-mounted into the container. `docker compose
 down` does not touch that directory; deleting `./data` would, if you ever want a clean slate.
 
+## Bank data
+
+Every account gets its balance (and, where possible, transactions) from one of four places.
+Mix them freely: a bank that won't connect can still be imported from statements.
+
+| Source | Set up | Renewal |
+|---|---|---|
+| Typed in | Nothing. Confirm balances on the Accounts page. | none |
+| Statement import | Accounts > Import on any account. CSV, OFX or QFX. A CSV layout is set up once per bank and remembered. | none |
+| Starling | Create a personal access token at developer.starlingbank.com (Personal Access, after linking the account with the QR code in the app). Paste it in Accounts > Connect a bank. | none known |
+| Monzo | Create a confidential client at developers.monzo.com with redirect URL `PUBLIC_URL/api/connect/callback`; set `MONZO_CLIENT_ID` and `MONZO_CLIENT_SECRET`. After logging in, approve access in the Monzo app and press Check access. | every 90 days |
+| Enable Banking | Sign up at enablebanking.com, create an application, put its private key in `./data/enablebanking.pem`, set `ENABLE_BANKING_APP_ID`, and add `PUBLIC_URL/api/connect/callback` as a redirect URL. Activate it in restricted mode by linking your own accounts. | up to 90 days |
+
+Each connection is one login at one bank, so Jake's Barclays and Lisa's Barclays are two
+connections. After connecting, link each account the bank shares to an account here (or create a
+new one). Tokens are stored encrypted (`TOKEN_KEY`, or derived from the secret key).
+
+The `bank-sync` service syncs every six hours (`SYNC_INTERVAL_HOURS`); Open Banking banks only
+allow a few unattended refreshes a day, so don't go much lower. Sync now is on the Accounts page.
+
+With transactions coming in, the overview also checks each planned bill, income and transfer
+from the last 10 days against what actually happened, allowing three days and 15% either way.
+Anything that didn't show up once the account's data reaches two days past the due date is
+flagged as missed; dismiss it if it was handled another way. The Schedule page lists the
+last 10 days as planned against actual. Connections due to expire within 14 days are flagged
+for renewal.
+
 ## Seeding data for a profile
 
 New profiles start empty except for a built-in "General" savings pot. To populate one:

@@ -1,7 +1,8 @@
-from datetime import date
+from datetime import date, timedelta
 
 from flask import Blueprint, jsonify, request
 
+from backend import reconcile
 from backend import schedule as sched_mod
 from backend.db import get_connection
 from backend.overview import build_overview
@@ -45,6 +46,32 @@ def get_overview():
     ).fetchall()]
     accounts = fetch_accounts(conn)
     transfers = [serialize_transfer(r) for r in fetch_transfers(conn)]
+    today = date.today()
+    since = today - timedelta(days=reconcile.LOOKBACK_DAYS + reconcile.DATE_SLACK_DAYS)
+    transactions = [dict(r) for r in conn.execute(
+        "SELECT id, account_id, date, amount, description FROM transactions WHERE date >= ?", (since.isoformat(),)
+    ).fetchall()]
+    connections = [dict(r) for r in conn.execute(
+        "SELECT c.id, c.provider, c.label, c.status, c.valid_until, c.last_error, "
+        "(SELECT a.profile_id FROM accounts a WHERE a.connection_id = c.id ORDER BY a.id LIMIT 1) AS profile_id "
+        "FROM connections c"
+    ).fetchall()]
+    dismissed = [r["key"] for r in conn.execute("SELECT key FROM dismissals").fetchall()]
     conn.close()
 
-    return jsonify(build_overview(profiles, settings, income, items, accounts, date.today(), days, transfers))
+    return jsonify(build_overview(
+        profiles, settings, income, items, accounts, today, days, transfers,
+        transactions=transactions, connections=connections, dismissed=dismissed,
+    ))
+
+
+@overview_bp.route("/api/dismissals", methods=["POST"])
+def dismiss():
+    key = str((request.get_json(silent=True) or {}).get("key") or "").strip()
+    if not key or len(key) > 200:
+        return jsonify({"error": "key is required"}), 400
+    conn = get_connection()
+    conn.execute("INSERT OR IGNORE INTO dismissals (key) VALUES (?)", (key,))
+    conn.commit()
+    conn.close()
+    return "", 204

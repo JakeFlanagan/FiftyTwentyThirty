@@ -1,5 +1,5 @@
 import * as api from "./api.js";
-import { escapeHtml } from "./state.js";
+import { escapeHtml, notifyChange } from "./state.js";
 import { money, pct, shortDate, sectionHead, ROLE_LABELS } from "./format.js";
 import { renderTimeline } from "./timeline.js";
 import { openBalanceModal, openAccountModal, openEventEditor, openTransferModal } from "./editors.js";
@@ -77,14 +77,22 @@ function renderExceptions(el, ov, profiles, accounts) {
               <td class="type ${LEVEL[x.level]}">${escapeHtml(x.type)}</td>
               <td>${escapeHtml(x.person)}</td>
               <td>${escapeHtml(x.detail)}</td>
-              <td class="muted">${escapeHtml(x.action)}${x.suggestion ? ` <button type="button" class="btn btn-small" data-plan="${i}">Plan it</button>` : ""}</td>
-              <td class="num ${LEVEL[x.level]}">${x.figure != null ? money(x.figure) : ""}</td>
+              <td class="muted">${escapeHtml(x.action)}${x.suggestion ? ` <button type="button" class="btn btn-small" data-plan="${i}">Plan it</button>` : ""}${
+                x.dismiss_key ? ` <button type="button" class="btn btn-small" data-dismiss="${i}">Dismiss</button>` : ""
+              }</td>
+              <td class="num ${LEVEL[x.level]}">${x.figure != null ? money(x.figure) : escapeHtml(x.figure_text || "")}</td>
             </tr>`
             )
             .join("")}
         </tbody>
       </table>
     </div>`;
+  el.querySelectorAll("[data-dismiss]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      await api.dismiss(ov.exceptions[parseInt(b.dataset.dismiss, 10)].dismiss_key);
+      notifyChange();
+    })
+  );
   el.querySelectorAll("[data-plan]").forEach((b) =>
     b.addEventListener("click", () =>
       openTransferModal({ profiles, accounts, prefill: ov.exceptions[parseInt(b.dataset.plan, 10)].suggestion })

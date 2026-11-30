@@ -1,5 +1,5 @@
 import * as api from "./api.js";
-import { escapeHtml } from "./state.js";
+import { escapeHtml, notifyChange } from "./state.js";
 import { money, sectionHead, shortDate, longDate } from "./format.js";
 import { describeSchedule } from "./schedule.js";
 import { renderTimeline } from "./timeline.js";
@@ -7,6 +7,13 @@ import { flattenAccounts } from "./overview.js";
 import { openEventEditor, openIncomeModal, openLineItemModal, openTransferModal } from "./editors.js";
 
 const RANGES = [14, 31, 62];
+const STATE = {
+  done: '<span class="pill ok">Done</span>',
+  missed: '<span class="pill bad">Missed</span>',
+  pending: '<span class="pill warn">Not yet</span>',
+  dismissed: '<span class="pill">Dismissed</span>',
+  "no data": '<span class="pill">No data</span>',
+};
 let range = 31;
 
 export async function renderSchedulePage(container) {
@@ -56,8 +63,28 @@ export async function renderSchedulePage(container) {
       <div id="sp-timeline" class="section"></div>
     </section>
     <section class="section">
+      ${sectionHead(2, "Last 10 days, planned against actual")}
+      <p class="section-note">Checked against transactions from linked banks and imported statements. "No data" means the account has no transactions to check against.</p>
+      ${
+        ov.recent.length
+          ? `<div class="scroll-x"><table class="lt">
+        <thead><tr><th>Due</th><th>Person</th><th>Item</th><th class="num">Planned £</th><th>Actual</th><th>State</th></tr></thead>
+        <tbody>${ov.recent
+          .map(
+            (r, i) => `<tr>
+            <td class="mono">${shortDate(r.date)}</td><td>${escapeHtml(r.person)}</td><td>${escapeHtml(r.name)}</td>
+            <td class="num">${money(r.amount, { sign: true })}</td>
+            <td class="tiny">${r.actual ? `${shortDate(r.actual.date)} · ${money(r.actual.amount, { sign: true })} · ${escapeHtml(r.actual.description)}` : ""}</td>
+            <td>${STATE[r.state]}${r.state === "missed" ? ` <button type="button" class="btn btn-small" data-dismiss="${i}">Dismiss</button>` : ""}</td>
+          </tr>`
+          )
+          .join("")}</tbody></table></div>`
+          : '<div class="empty">Nothing was due in the last 10 days.</div>'
+      }
+    </section>
+    <section class="section">
       ${sectionHead(
-        2,
+        3,
         "Scheduled items",
         `<div class="section-tools">
           <button type="button" class="btn" id="sp-add-income">Add income</button>
@@ -99,6 +126,12 @@ export async function renderSchedulePage(container) {
     onEventClick: (e) => openEventEditor(e, profiles, accounts),
   });
 
+  container.querySelectorAll("[data-dismiss]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      await api.dismiss(ov.recent[parseInt(b.dataset.dismiss, 10)].key);
+      notifyChange();
+    })
+  );
   container.querySelectorAll("[data-range]").forEach((b) =>
     b.addEventListener("click", () => {
       range = parseInt(b.dataset.range, 10);
