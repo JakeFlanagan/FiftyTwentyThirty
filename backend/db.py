@@ -1,4 +1,5 @@
 import os
+import re
 import sqlite3
 from pathlib import Path
 
@@ -158,9 +159,36 @@ def _migrate(conn):
             conn.execute(f"ALTER TABLE accounts ADD COLUMN {col} {ddl}")
     if "bank" not in _column_names(conn, "connections"):
         conn.execute("ALTER TABLE connections ADD COLUMN bank TEXT")
+    _drop_provider_check(conn)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_transactions_account_date ON transactions(account_id, date)")
     _ensure_household(conn)
     conn.commit()
+
+
+def _drop_provider_check(conn):
+    """The first phase 3 schema listed the allowed providers in a CHECK, which
+    blocks adding one. SQLite can't drop a CHECK, so copy the table without it.
+    The code already refuses unknown providers."""
+    sql = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'connections'").fetchone()[0]
+    if "CHECK (provider" not in sql:
+        return
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        # Build the copy under a new name and rename it into place. Renaming
+        # the old table instead would make SQLite repoint accounts' foreign
+        # key at the old table, which is then dropped.
+        cols = ", ".join(_column_names(conn, "connections"))
+        new_sql = re.sub(r"\s*CHECK \(provider IN \([^)]*\)\)", "", sql)
+        new_sql = re.sub(r"^CREATE TABLE (IF NOT EXISTS )?\"?connections\"?", "CREATE TABLE connections_new", new_sql)
+        conn.execute("BEGIN")
+        conn.execute(new_sql)
+        conn.execute(f"INSERT INTO connections_new ({cols}) SELECT {cols} FROM connections")
+        conn.execute("DROP TABLE connections")
+        conn.execute("ALTER TABLE connections_new RENAME TO connections")
+        conn.commit()
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
 
 
 HOUSEHOLD_NAME = "Household"

@@ -81,6 +81,11 @@ export async function openConnectModal() {
               <label class="field">Personal access token<input id="cn-token" type="password" autocomplete="off"></label>
               <label class="field">Name it<input id="cn-label" placeholder="e.g. Jake Starling"></label>
               <p class="section-note">developer.starlingbank.com, Personal Access, Create Token, with account, balance, transaction and savings-goal/space read scopes. Link the account by scanning the QR code in the Starling app first.</p>`;
+          } else if (provider === "simplefin") {
+            fields.innerHTML = `
+              <label class="field">Setup token<input id="cn-token" type="password" autocomplete="off"></label>
+              <label class="field">Name it<input id="cn-label" placeholder="e.g. BankSync"></label>
+              <p class="section-note">In BankSync: Settings, Developers, SimpleFIN, then create access and choose the accounts. The token works once, so paste it here and nowhere else. One connection covers every bank linked there.</p>`;
           } else {
             fields.innerHTML = `
               <label class="field">Name it<input id="cn-label" placeholder="e.g. Jake Monzo"></label>
@@ -100,7 +105,7 @@ export async function openConnectModal() {
           params.max_days = parseInt(sel.selectedOptions[0].dataset.days, 10) || 90;
           if (!params.label) params.label = sel.value;
         }
-        if (provider === "starling") params.token = body.querySelector("#cn-token").value.trim();
+        if (provider === "starling" || provider === "simplefin") params.token = body.querySelector("#cn-token").value.trim();
         go.disabled = true;
         try {
           const result = await api.createConnection(provider, params);

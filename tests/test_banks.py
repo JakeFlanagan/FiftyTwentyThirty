@@ -18,7 +18,13 @@ class Resp:
         self._body = body
 
     def json(self):
+        if isinstance(self._body, str):
+            raise ValueError("not json")
         return self._body
+
+    @property
+    def text(self):
+        return self._body if isinstance(self._body, str) else ""
 
 
 class FakeHTTP:
@@ -28,8 +34,10 @@ class FakeHTTP:
         self.routes = routes
         self.calls = []
 
-    def _go(self, method, url, params=None, json=None, data=None, headers=None, **_):
+    def _go(self, method, url, params=None, json=None, data=None, headers=None, auth=None, **_):
         self.calls.append((method, url, params, json or data, headers))
+        if auth:
+            headers = {**(headers or {}), "auth": auth}
         for (m, prefix), handler in self.routes.items():
             if m == method and url.startswith(prefix):
                 status, body = handler(params or {}, json or data or {}, headers or {})
@@ -146,6 +154,87 @@ def test_revoked_token_marks_connection_expired(client, people):
     result = client.post(f"/api/connections/{cid}/sync").get_json()
     assert not result["ok"]
     assert client.get("/api/connections").get_json()[0]["status"] == "expired"
+
+
+# --- SimpleFIN ------------------------------------------------------------
+
+import base64
+from datetime import datetime, time, timezone
+
+
+def _ts(days_ago):
+    return int(datetime.combine(TODAY - timedelta(days=days_ago), time(12), timezone.utc).timestamp())
+
+
+SF_TOKEN = base64.b64encode(b"https://bridge.example/simplefin/claim/abc").decode()
+
+
+def simplefin_http():
+    claimed = {"n": 0}
+
+    def claim(p, b, h):
+        claimed["n"] += 1
+        return (200, "https://user:pw@bridge.example/simplefin") if claimed["n"] == 1 else (403, "")
+
+    def accounts(p, b, h):
+        if h.get("auth") != ("user", "pw"):
+            return 403, {}
+        return 200, {"errors": ["Lisa's Barclays needs logging in again"], "accounts": [
+            {"id": "ACT-1", "name": "Bills", "currency": "GBP", "balance": "212.75", "balance-date": _ts(0),
+             "org": {"name": "Starling", "domain": "starlingbank.com"},
+             "transactions": [
+                 {"id": "T1", "posted": _ts(3), "amount": "-24.99", "description": "PUREGYM", "payee": "PureGym"},
+                 {"id": "T2", "posted": 0, "transacted_at": _ts(1), "amount": "-5.00", "description": "Coffee", "pending": True},
+                 {"id": "T0", "posted": _ts(200), "amount": "-1.00", "description": "Ancient"},
+             ]},
+            {"id": "ACT-2", "name": "Saver", "currency": "GBP", "balance": "1000.00", "balance-date": _ts(0),
+             "org": {"name": "Monzo"}, "transactions": []},
+        ]}
+
+    return FakeHTTP({
+        ("POST", "https://bridge.example/simplefin/claim/abc"): claim,
+        ("GET", "https://bridge.example/simplefin/accounts"): accounts,
+    })
+
+
+def test_simplefin_claim_link_and_sync(client, people):
+    http = simplefin_http()
+    _use(http)
+    bad = client.post("/api/connections", json={"provider": "simplefin", "params": {"token": "not a token!"}})
+    assert bad.status_code == 400
+    resp = client.post("/api/connections", json={"provider": "simplefin", "params": {"token": SF_TOKEN}}).get_json()
+    assert resp["connected"]
+    again = client.post("/api/connections", json={"provider": "simplefin", "params": {"token": SF_TOKEN}})
+    assert again.status_code == 400 and "already been used" in again.get_json()["error"]
+
+    conn = next(c for c in client.get("/api/connections").get_json() if c["status"] == "active")
+    assert [(r["id"], r["name"]) for r in conn["remote_accounts"]] == [("ACT-1", "Starling · Bills"), ("ACT-2", "Monzo · Saver")]
+    link = client.post(f"/api/connections/{conn['id']}/link", json={
+        "remote_id": "ACT-1", "new": {"profile_id": people[1], "name": "Bills", "role": "bills"},
+    }).get_json()
+    client.post(f"/api/connections/{conn['id']}/link", json={
+        "remote_id": "ACT-2", "new": {"profile_id": people[1], "name": "Saver", "role": "savings"},
+    })
+
+    before = len([c for c in http.calls if c[0] == "GET"])
+    result = client.post(f"/api/connections/{conn['id']}/sync").get_json()
+    assert result["ok"] and result["accounts"] == 2 and result["new_transactions"] == 2
+    assert result["warnings"] == ["Lisa's Barclays needs logging in again"]
+    # One fetch answers every account, to stay inside the aggregator's daily limit.
+    assert len([c for c in http.calls if c[0] == "GET"]) - before == 1
+
+    accounts = {a["name"]: a for a in client.get("/api/accounts").get_json()}
+    assert accounts["Bills"]["balance"] == 212.75 and accounts["Bills"]["balance_source"] == "simplefin"
+    assert accounts["Saver"]["balance"] == 1000.0
+    txns = client.get(f"/api/accounts/{link['account_id']}/transactions").get_json()
+    assert sorted((t["amount"], t["description"], t["status"]) for t in txns) == [
+        (-24.99, "PureGym · PUREGYM", "booked"), (-5.0, "Coffee", "pending")]
+    conn = next(c for c in client.get("/api/connections").get_json() if c["id"] == conn["id"])
+    assert conn["last_sync"] and "Barclays" in conn["last_error"]
+
+    from backend.db import get_connection
+    raw = get_connection().execute("SELECT secrets FROM connections WHERE id = ?", (conn["id"],)).fetchone()["secrets"]
+    assert "pw@" not in raw
 
 
 # --- Monzo ------------------------------------------------------------------
@@ -289,7 +378,7 @@ def test_enable_banking_flow(client, people, eb_key):
         "remote_id": "u1", "new": {"profile_id": people[1], "name": "Savings", "role": "savings"},
     })
     result = client.post(f"/api/connections/{conn['id']}/sync").get_json()
-    assert result == {"ok": True, "accounts": 1, "new_transactions": 1, "errors": []}
+    assert result == {"ok": True, "accounts": 1, "new_transactions": 1, "errors": [], "warnings": []}
     acc = client.get("/api/accounts").get_json()[0]
     assert acc["balance"] == 860.0
 

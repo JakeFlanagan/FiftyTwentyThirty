@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS transfers (
 
 CREATE TABLE IF NOT EXISTS connections (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    provider TEXT NOT NULL CHECK (provider IN ('enablebanking','starling','monzo')),
+    provider TEXT NOT NULL,
     label TEXT NOT NULL DEFAULT '',
     bank TEXT,
     status TEXT NOT NULL DEFAULT 'pending',

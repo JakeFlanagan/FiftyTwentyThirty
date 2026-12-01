@@ -79,6 +79,7 @@ def sync_connection(connection_id, http=None, today=None):
                 save_connection(conn, connection_id, secrets=secrets)
                 conn.commit()
             remote = provider.list_accounts(secrets)
+            warnings = provider.warnings(secrets) if hasattr(provider, "warnings") else []
         except ProviderError as exc:
             _fail(conn, connection_id, exc)
             conn.commit()
@@ -88,7 +89,7 @@ def sync_connection(connection_id, http=None, today=None):
         linked = conn.execute(
             "SELECT id, external_id, txn_through FROM accounts WHERE connection_id = ?", (connection_id,)
         ).fetchall()
-        summary = {"ok": True, "accounts": 0, "new_transactions": 0, "errors": []}
+        summary = {"ok": True, "accounts": 0, "new_transactions": 0, "errors": [], "warnings": warnings}
         for acc in linked:
             info = remote_by_id.get(acc["external_id"])
             if not info:
@@ -119,7 +120,7 @@ def sync_connection(connection_id, http=None, today=None):
 
         save_connection(
             conn, connection_id, remote_accounts=remote, status="active",
-            last_error="; ".join(summary["errors"]) or None,
+            last_error="; ".join(summary["errors"] + warnings) or None,
         )
         if not summary["errors"]:
             conn.execute("UPDATE connections SET last_sync = datetime('now') WHERE id = ?", (connection_id,))
