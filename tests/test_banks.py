@@ -237,6 +237,34 @@ def test_simplefin_claim_link_and_sync(client, people):
     assert "pw@" not in raw
 
 
+def test_simplefin_follows_bank_renames(client, people):
+    http = simplefin_http()
+    _use(http)
+    client.post("/api/connections", json={"provider": "simplefin", "params": {"token": SF_TOKEN}})
+    cid = client.get("/api/connections").get_json()[0]["id"]
+    client.post(f"/api/connections/{cid}/link", json={
+        "remote_id": "ACT-1", "new": {"profile_id": people[1], "name": "My bills", "role": "bills"}})
+    client.post(f"/api/connections/{cid}/link", json={
+        "remote_id": "ACT-2", "new": {"profile_id": people[1], "name": "Monzo · Saver", "role": "savings"}})
+    first = client.post(f"/api/connections/{cid}/sync").get_json()
+    # The auto-made long label is tidied; a name typed in the app is kept.
+    assert [(r["from"], r["to"]) for r in first["renamed"]] == [("Monzo · Saver", "Saver")]
+    names = sorted((a["name"], a["bank"]) for a in client.get("/api/accounts").get_json())
+    assert names == [("My bills", "SimpleFIN"), ("Saver", "Monzo")]
+
+    # Renamed at the bank: the app follows.
+    handler = http.routes[("GET", "https://bridge.example/simplefin/accounts")]
+    def renamed(p, b, h):
+        status, body = handler(p, b, h)
+        body["accounts"][0]["name"] = "Household Bills"
+        return status, body
+    http.routes[("GET", "https://bridge.example/simplefin/accounts")] = renamed
+    second = client.post(f"/api/connections/{cid}/sync").get_json()
+    assert [r["to"] for r in second["renamed"]] == ["Household Bills"]
+    names = sorted((a["name"], a["bank"]) for a in client.get("/api/accounts").get_json())
+    assert names == [("Household Bills", "Starling"), ("Saver", "Monzo")]
+
+
 # --- Monzo ------------------------------------------------------------------
 
 def monzo_http(approved):
@@ -378,7 +406,7 @@ def test_enable_banking_flow(client, people, eb_key):
         "remote_id": "u1", "new": {"profile_id": people[1], "name": "Savings", "role": "savings"},
     })
     result = client.post(f"/api/connections/{conn['id']}/sync").get_json()
-    assert result == {"ok": True, "accounts": 1, "new_transactions": 1, "errors": [], "warnings": []}
+    assert result == {"ok": True, "accounts": 1, "new_transactions": 1, "errors": [], "warnings": [], "renamed": []}
     acc = client.get("/api/accounts").get_json()[0]
     assert acc["balance"] == 860.0
 

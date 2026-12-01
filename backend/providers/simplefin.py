@@ -114,6 +114,7 @@ class SimpleFIN(Provider):
             out.append({
                 "id": a["id"], "name": f"{org} · {name}" if org else name,
                 "kind": "account", "transactions": True, "currency": a.get("currency"),
+                "bank": org, "account_name": name,
             })
         return out
 

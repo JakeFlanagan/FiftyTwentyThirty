@@ -61,6 +61,29 @@ def store_transactions(conn, account_id, rows, source):
     return count() - before
 
 
+def follow_bank_names(conn, linked, old_remote, remote_by_id):
+    """Keep linked accounts named as the bank names them. An account is renamed
+    when the bank's name changed since the last sync, or when it still carries
+    the long "Bank · Account" label it was created with. Names typed in the app
+    are otherwise left alone."""
+    old_by_id = {r["id"]: r for r in old_remote or []}
+    renamed = []
+    for acc in linked:
+        new, old = remote_by_id.get(acc["external_id"]), old_by_id.get(acc["external_id"])
+        if not new:
+            continue
+        bare = new.get("account_name") or new["name"]
+        changed_at_bank = old is not None and old["name"] != new["name"]
+        still_long_label = acc["name"] in (new["name"], (old or {}).get("name")) and acc["name"] != bare
+        if (changed_at_bank or still_long_label) and acc["name"] != bare:
+            if new.get("bank"):
+                conn.execute("UPDATE accounts SET name = ?, bank = ? WHERE id = ?", (bare, new["bank"], acc["id"]))
+            else:
+                conn.execute("UPDATE accounts SET name = ? WHERE id = ?", (bare, acc["id"]))
+            renamed.append({"id": acc["id"], "from": acc["name"], "to": bare})
+    return renamed
+
+
 def _fail(conn, connection_id, exc):
     save_connection(conn, connection_id, last_error=str(exc), status="expired" if exc.reauth else "error")
 
@@ -87,9 +110,10 @@ def sync_connection(connection_id, http=None, today=None):
 
         remote_by_id = {r["id"]: r for r in remote}
         linked = conn.execute(
-            "SELECT id, external_id, txn_through FROM accounts WHERE connection_id = ?", (connection_id,)
+            "SELECT id, name, external_id, txn_through FROM accounts WHERE connection_id = ?", (connection_id,)
         ).fetchall()
-        summary = {"ok": True, "accounts": 0, "new_transactions": 0, "errors": [], "warnings": warnings}
+        summary = {"ok": True, "accounts": 0, "new_transactions": 0, "errors": [], "warnings": warnings,
+                   "renamed": follow_bank_names(conn, linked, c["remote_accounts"], remote_by_id)}
         for acc in linked:
             info = remote_by_id.get(acc["external_id"])
             if not info:

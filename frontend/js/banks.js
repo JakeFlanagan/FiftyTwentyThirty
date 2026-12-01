@@ -166,7 +166,7 @@ export async function openLinkModal(connectionId) {
                   <select data-new-role="${i}">${Object.entries(ROLE_LABELS)
                     .map(([k, v]) => `<option value="${k}" ${k === guessRole(r) ? "selected" : ""}>${v}</option>`)
                     .join("")}</select>
-                  <input data-new-name="${i}" value="${escapeHtml(r.name.replace(/^(Pot|Space): /, ""))}">
+                  <input data-new-name="${i}" value="${escapeHtml((r.account_name || r.name).replace(/^(Pot|Space): /, ""))}">
                 </div>
               </td>
             </tr>`
@@ -209,6 +209,7 @@ export async function openLinkModal(connectionId) {
                   profile_id: parseInt(body.querySelector(`[data-new-person="${i}"]`).value, 10),
                   role: body.querySelector(`[data-new-role="${i}"]`).value,
                   name: body.querySelector(`[data-new-name="${i}"]`).value.trim(),
+                  bank: remote.bank || undefined,
                 },
               });
             } else if (parseInt(sel.value, 10) !== current) {
