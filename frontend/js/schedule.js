@@ -114,5 +114,6 @@ export function describeSchedule(schedule) {
     return `${label} ${WEEKDAYS[schedule.weekday]} of every month`;
   }
   const weekday = schedule.weekday ?? jsDayToMondayFirst(new Date(`${schedule.anchor_date}T00:00:00`).getDay());
-  return `Every ${WEEKDAYS[weekday]}, every ${schedule.interval_weeks} weeks`;
+  const n = schedule.interval_weeks;
+  return n === 1 ? `Every ${WEEKDAYS[weekday]}` : n === 2 ? `Every other ${WEEKDAYS[weekday]}` : `Every ${WEEKDAYS[weekday]}, every ${n} weeks`;
 }

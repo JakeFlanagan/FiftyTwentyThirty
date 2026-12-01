@@ -163,6 +163,15 @@ def _migrate(conn):
     # Transfers can work out their own amount (e.g. weekly spending money).
     if "amount_mode" not in _column_names(conn, "transfers"):
         conn.execute("ALTER TABLE transfers ADD COLUMN amount_mode TEXT NOT NULL DEFAULT 'fixed'")
+    # Household budget: a top-up can fund named bill lines (food, fuel).
+    if "line_item_ids" not in _column_names(conn, "transfers"):
+        conn.execute("ALTER TABLE transfers ADD COLUMN line_item_ids TEXT NOT NULL DEFAULT '[]'")
+    # Each person's share of the household Wants (0 = no spending card).
+    if "wants_share" not in _column_names(conn, "profiles"):
+        conn.execute("ALTER TABLE profiles ADD COLUMN wants_share REAL NOT NULL DEFAULT 0")
+    # Bills that must be paid whatever happens.
+    if "essential" not in _column_names(conn, "line_items"):
+        conn.execute("ALTER TABLE line_items ADD COLUMN essential INTEGER NOT NULL DEFAULT 0")
     if "bank" not in _column_names(conn, "connections"):
         conn.execute("ALTER TABLE connections ADD COLUMN bank TEXT")
     _drop_provider_check(conn)

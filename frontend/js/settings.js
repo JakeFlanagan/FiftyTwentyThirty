@@ -20,12 +20,13 @@ export async function renderSettings(container, { onSignOut }) {
       ${sectionHead(1, "People")}
       <p class="section-note">Everyone whose money you look after, plus the household for joint accounts and bills.</p>
       <div class="scroll-x"><table class="lt">
-        <thead><tr><th>Name</th><th>Kind</th><th style="width:1%"></th></tr></thead>
+        <thead><tr><th>Name</th><th>Kind</th><th class="num">Share of Wants %</th><th style="width:1%"></th></tr></thead>
         <tbody>
           ${profiles.map((p) => `
             <tr>
               <td>${escapeHtml(p.name)}</td>
               <td>${p.kind === "household" ? "Household (joint)" : "Person"}</td>
+              <td class="num">${p.kind === "household" ? "" : `<input class="num-input" style="max-width:80px" data-share="${p.id}" inputmode="numeric" value="${Math.round((p.wants_share || 0) * 100)}" aria-label="${escapeHtml(p.name)}'s share of Wants">`}</td>
               <td style="white-space:nowrap">
                 <button type="button" class="btn btn-small" data-rename="${p.id}">Rename</button>
                 ${p.kind === "household" ? "" : `<button type="button" class="btn btn-small btn-danger" data-delete="${p.id}">Remove</button>`}
@@ -37,6 +38,8 @@ export async function renderSettings(container, { onSignOut }) {
         <label class="field">New person<input id="st-new-name" placeholder="Arthur"></label>
         <div><button type="submit" class="btn btn-primary">Add person</button></div>
       </form>
+      <div class="form-actions" style="justify-content:flex-start"><button type="button" class="btn" id="st-save-shares">Save shares</button></div>
+      <p class="section-note">Shares run one budget for the household: everyone's income in one pot, split by the Household's percentages and reset day below, with the Wants divided by these shares. Leave everyone at 0 to keep separate budgets.</p>
       <div id="st-people-feedback"></div>
     </section>
 
@@ -99,6 +102,24 @@ export async function renderSettings(container, { onSignOut }) {
 
   // People
   const peopleFeedback = container.querySelector("#st-people-feedback");
+  container.querySelector("#st-save-shares").addEventListener("click", async () => {
+    const shares = {};
+    let total = 0;
+    for (const input of container.querySelectorAll("[data-share]")) {
+      const v = parseFloat(input.value);
+      if (Number.isNaN(v) || v < 0 || v > 100) return flash(peopleFeedback, false, "Each share is a percentage from 0 to 100.");
+      shares[input.dataset.share] = v / 100;
+      total += v;
+    }
+    if (total > 100.01) return flash(peopleFeedback, false, `Shares add up to ${total}%; they can't be more than 100%.`);
+    try {
+      await api.setShares(shares);
+      notifyChange();
+      flash(peopleFeedback, true, total ? "Shares saved. The Budget page's Household tab now shows the household budget." : "Shares cleared.");
+    } catch (err) {
+      flash(peopleFeedback, false, err.message);
+    }
+  });
   container.querySelector("#st-add-person").addEventListener("submit", async (e) => {
     e.preventDefault();
     const name = container.querySelector("#st-new-name").value.trim();

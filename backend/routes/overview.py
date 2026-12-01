@@ -42,7 +42,7 @@ def get_overview():
         f"SELECT id, profile_id, name, amount, account_id, {_SCHED} FROM income_sources"
     ).fetchall()]
     items = [_with_schedule(r) for r in conn.execute(
-        f"SELECT id, profile_id, bucket, name, amount, account_id, {_SCHED} FROM line_items"
+        f"SELECT id, profile_id, bucket, name, amount, account_id, essential, {_SCHED} FROM line_items"
     ).fetchall()]
     accounts = fetch_accounts(conn)
     transfers = [serialize_transfer(r) for r in fetch_transfers(conn)]

@@ -3,6 +3,7 @@ import { escapeHtml, getFocusPerson, setFocusPerson } from "./state.js";
 import { money, pct, sectionHead, shortDate } from "./format.js";
 import { describeSchedule } from "./schedule.js";
 import { openIncomeModal, openLineItemModal, openPotModal, openTransferModal } from "./editors.js";
+import { renderHouseholdBudget } from "./household-budget.js";
 
 const BUCKETS = ["needs", "wants", "savings"];
 
@@ -11,6 +12,22 @@ export async function renderBudget(container) {
   let pid = getFocusPerson();
   if (!profiles.some((p) => p.id === pid)) pid = profiles[0].id;
   const person = profiles.find((p) => p.id === pid);
+  const tabs = `
+    <div class="person-tabs" role="group" aria-label="Person">
+      ${profiles.map((p) => `<button type="button" data-person="${p.id}" aria-pressed="${p.id === pid}">${escapeHtml(p.name)}</button>`).join("")}
+    </div>`;
+  const wireTabs = () =>
+    container.querySelectorAll("[data-person]").forEach((b) =>
+      b.addEventListener("click", () => {
+        setFocusPerson(parseInt(b.dataset.person, 10));
+        renderBudget(container);
+      })
+    );
+  if (person.kind === "household") {
+    await renderHouseholdBudget(container, { profiles, accounts, pid, tabs });
+    wireTabs();
+    return;
+  }
 
   const [income, items, pots, settings, summary, allTransfers] = await Promise.all([
     api.getIncome(pid), api.getLineItems(pid), api.getPots(pid), api.getSettings(pid), api.getSummary(pid), api.getTransfers(),
@@ -88,7 +105,7 @@ export async function renderBudget(container) {
             return `<tr class="clickable" data-transfer="${t.id}">
               <td>${escapeHtml(t.from_name)}</td><td>${escapeHtml(t.to_name)}</td>
               <td class="muted">${describeSchedule(t.schedule)}</td><td class="mono">${t.next_date ? shortDate(t.next_date) : '<span class="muted">done</span>'}</td>
-              <td class="num">${t.amount_mode === "wants_weekly" ? '<span class="muted">from Wants</span>' : out ? money(-t.amount) : inn ? money(t.amount, { sign: true }) : money(t.amount)}</td>
+              <td class="num">${t.amount_mode !== "fixed" ? '<span class="muted">worked out</span>' : out ? money(-t.amount) : inn ? money(t.amount, { sign: true }) : money(t.amount)}</td>
             </tr>`;
           }).join("") || '<tr><td colspan="5" class="muted">No transfers.</td></tr>'}
         </tbody>

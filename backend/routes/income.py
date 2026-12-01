@@ -70,6 +70,11 @@ def update_income(profile_id, income_id):
         (data["name"], data["amount"], sched["type"], sched["day"], sched["weekday"],
          sched["week_ordinal"], sched["interval_weeks"], sched["anchor_date"], account_id, income_id, profile_id),
     )
+    new_owner = data.get("profile_id")
+    if isinstance(new_owner, int) and not isinstance(new_owner, bool) and new_owner != profile_id:
+        if conn.execute("SELECT 1 FROM profiles WHERE id = ?", (new_owner,)).fetchone():
+            conn.execute("UPDATE income_sources SET profile_id = ? WHERE id = ? AND profile_id = ?",
+                         (new_owner, income_id, profile_id))
     conn.commit()
     row = conn.execute(f"SELECT {_COLUMNS} FROM income_sources WHERE id = ?", (income_id,)).fetchone()
     conn.close()

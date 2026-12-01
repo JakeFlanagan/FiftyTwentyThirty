@@ -6,6 +6,7 @@ Pure functions over plain dicts so the maths can be tested without Flask.
 from datetime import date, timedelta
 
 from backend import calculations as calc
+from backend import household as hh
 from backend import reconcile
 from backend import schedule as sched_mod
 
@@ -36,7 +37,7 @@ def _money(x):
 _DAY_ORDER = {"income": 0, "transfer_in": 1, "transfer_out": 2}
 
 
-def build_events(profiles, income, items, start, end, transfers=(), amounts=None):
+def build_events(profiles, income, items, start, end, transfers=(), amounts=None, funded=()):
     """Every scheduled income, bill and transfer between start and end, oldest first.
 
     Savings line items are allocations rather than payments, so they never
@@ -45,6 +46,8 @@ def build_events(profiles, income, items, start, end, transfers=(), amounts=None
     shows as leaving the account it came from.
     """
     amounts = amounts or {}
+    # Bill lines paid for by a top-up (food, fuel) show as that top-up instead.
+    funded = set(funded)
     names = {p["id"]: p["name"] for p in profiles}
     events = []
     for src in income:
@@ -55,7 +58,7 @@ def build_events(profiles, income, items, start, end, transfers=(), amounts=None
                 "account_id": src.get("account_id"), "source": {"type": "income", "id": src["id"]},
             })
     for item in items:
-        if item["bucket"] == "savings":
+        if item["bucket"] == "savings" or item["id"] in funded:
             continue
         for d in occurrences(item["schedule"], start, end):
             events.append({
@@ -99,7 +102,7 @@ def _cycle(reset, d):
     return (before[-1] if before else d), (nxt or d + timedelta(days=7))
 
 
-def allowance_amounts(transfers, budgets, settings, start, end):
+def allowance_amounts(transfers, budgets, settings, start, end, household=None, items=(), house_id=None):
     """Amounts for transfers that work out their own size, by (id, date).
 
     wants_weekly: each transfer pays for the days until the next one (a week,
@@ -110,12 +113,24 @@ def allowance_amounts(transfers, budgets, settings, start, end):
     those days already paid for.
     """
     out = {}
+    use_house = bool(household and household["enabled"] and house_id in settings)
+    card = {p["id"]: p["card"] for p in (household or {}).get("people", [])}
+    item_by_id = {i["id"]: i for i in items}
     for t in transfers:
-        if t.get("amount_mode") != "wants_weekly" or t["to_profile_id"] not in budgets:
+        mode = t.get("amount_mode")
+        if mode not in ("wants_weekly", "line_weekly") or t["to_profile_id"] not in budgets:
             continue
         pid = t["to_profile_id"]
-        reset = sched_mod.schedule_from_row(settings[pid])
-        allowance = max(0.0, wants_left(budgets[pid]))
+        if mode == "line_weekly":
+            allowance = sum(hh.per_month(item_by_id[i]["amount"], item_by_id[i]["schedule"])
+                            for i in t.get("line_item_ids", []) if i in item_by_id)
+            reset = sched_mod.schedule_from_row(settings[house_id if house_id in settings else pid])
+        elif use_house:
+            allowance = card.get(pid, 0.0)
+            reset = sched_mod.schedule_from_row(settings[house_id])
+        else:
+            allowance = max(0.0, wants_left(budgets[pid]))
+            reset = sched_mod.schedule_from_row(settings[pid])
 
         def span(o):
             nxt = sched_mod.next_occurrence(t["schedule"], o, inclusive=False)
@@ -133,6 +148,12 @@ def allowance_amounts(transfers, budgets, settings, start, end):
             if before and (before[-1] + timedelta(days=span(before[-1]))) > cycle_start:
                 spill = (before[-1] + timedelta(days=span(before[-1])) - cycle_start).days
                 left -= rate(cycle_start) * spill
+            anchor = t["schedule"].get("anchor_date")
+            if not before and anchor and date.fromisoformat(anchor) > cycle_start:
+                # Started part-way through this cycle: the days before the
+                # first top-up were paid for some other way.
+                started = date.fromisoformat(anchor)
+                left = allowance * (payday - started).days / max(1, (payday - cycle_start).days)
             for o in occurrences(t["schedule"], cycle_start, payday):
                 days_left = (payday - o).days
                 covers = span(o)
@@ -393,28 +414,42 @@ def build_overview(profiles, settings, income, items, accounts, today, days, tra
     # Private accounts have no balance to watch; they're only somewhere money goes.
     accounts = [a for a in all_accounts if not a.get("private")]
 
+    # Budgets compare monthly amounts: a 4-weekly payment counts 13/12 a month.
+    m_income = [{**s, "amount": hh.per_month(s["amount"], s["schedule"])} for s in income]
+    m_items = [{**i, "amount": hh.per_month(i["amount"], i["schedule"])} for i in items]
     budgets = {}
     for p in profiles:
         tin, tout = cross_person_transfers(transfers, p["id"])
         budgets[p["id"]] = person_budget(
             settings[p["id"]],
-            [s for s in income if s["profile_id"] == p["id"]],
-            [i for i in items if i["profile_id"] == p["id"]],
+            [s for s in m_income if s["profile_id"] == p["id"]],
+            [i for i in m_items if i["profile_id"] == p["id"]],
             tin, tout,
         )
+    house = hh.household_profile(profiles)
+    household = hh.household_budget(profiles, settings, income, items) if house else None
     past_start = today - timedelta(days=reconcile.LOOKBACK_DAYS)
-    amounts = allowance_amounts(transfers, budgets, settings, past_start, end)
+    amounts = allowance_amounts(transfers, budgets, settings, past_start, end, household, items,
+                                house["id"] if house else None)
+    funded = {i for t in transfers if t.get("amount_mode") == "line_weekly" for i in t.get("line_item_ids", [])}
 
     # What should have happened recently, and what actually did.
-    past = build_events(profiles, income, items, past_start, today + timedelta(days=1), transfers, amounts)
+    past = build_events(profiles, income, items, past_start, today + timedelta(days=1), transfers, amounts, funded)
     matches = reconcile.match(past, transactions)
     missed_events = reconcile.missed(past, matches, accounts, today, set(dismissed), transactions)
     missed_keys = {reconcile.event_key(e) for e in missed_events}
 
-    events = build_events(profiles, income, items, start, end, transfers, amounts)
+    events = build_events(profiles, income, items, start, end, transfers, amounts, funded)
     for e in events:
         e["done"] = e["date"] == today and reconcile.event_key(e) in matches
     lows, mins = apply_running_balances(events, accounts)
+    lowest = {}
+    for e in events:
+        acc = e.get("account_id")
+        if e.get("balance_after") is None or acc is None:
+            continue
+        if acc not in lowest or e["balance_after"] < lowest[acc]["balance"]:
+            lowest[acc] = {"balance": e["balance_after"], "date": e["date"].isoformat(), "name": e["name"]}
 
     through = {a["id"]: a.get("txn_through") for a in accounts}
     recent = []
@@ -441,7 +476,24 @@ def build_overview(profiles, settings, income, items, accounts, today, days, tra
     recent.sort(key=lambda r: r["date"], reverse=True)
 
     extra = missed_exceptions(missed_events, accounts, names) + connection_exceptions(connections, names, today)
-    exceptions = build_exceptions(profiles, accounts, events, lows, mins, budgets, today, extra)
+    checks = budgets
+    if household and household["enabled"]:
+        # One pot: only the household as a whole can be over-planned, and a
+        # person only when their own Wants outrun their share.
+        planned = sum(b["planned"] for b in household["buckets"].values())
+        checks = {p["id"]: {"free": 0.0} for p in profiles}
+        checks[house["id"]] = {"free": _money(household["income"] - planned)}
+        for person in household["people"]:
+            if person["over"] > 0:
+                extra.append({
+                    "level": "check", "type": "Wants over share", "profile_id": person["id"],
+                    "person": person["name"],
+                    "detail": f"{person['name']}'s own Wants come to {_gbp(person['wants'])} a month, "
+                              f"{_gbp(person['over'])} more than their share",
+                    "action": "Trim a subscription or change the shares in Settings",
+                    "figure": -person["over"], "account_id": None,
+                })
+    exceptions = build_exceptions(profiles, accounts, events, lows, mins, checks, today, extra)
 
     acc_by_id = {a["id"]: a for a in all_accounts}
     next_event = {}
@@ -459,6 +511,8 @@ def build_overview(profiles, settings, income, items, accounts, today, days, tra
             low = lows.get(a["id"])
             p_accounts.append({
                 **a,
+                # Lowest projected balance in the window: what a float has to cover.
+                "lowest": lowest.get(a["id"]),
                 "next": {"date": nxt["date"].isoformat(), "name": nxt["name"], "amount": nxt["amount"]} if nxt else None,
                 "shortfall": {"date": low["date"].isoformat(), "balance": low["balance_after"]} if low else None,
             })
@@ -493,4 +547,5 @@ def build_overview(profiles, settings, income, items, accounts, today, days, tra
         "events": events,
         "recent": recent,
         "exceptions": exceptions,
+        "household": household,
     }

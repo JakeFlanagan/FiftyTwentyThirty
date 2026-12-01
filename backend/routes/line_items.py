@@ -10,7 +10,7 @@ line_items_bp = Blueprint("line_items", __name__)
 
 _COLUMNS = (
     "id, bucket, name, amount, status, schedule_type, schedule_day, "
-    "weekday, week_ordinal, interval_weeks, anchor_date, show_on_board, account_id"
+    "weekday, week_ordinal, interval_weeks, anchor_date, show_on_board, account_id, essential, profile_id"
 )
 _DEFAULT_SCHEDULE = {"type": "none"}
 
@@ -26,6 +26,8 @@ def _serialize(row):
         "status": row["status"], "schedule": sched, "next_date": next_date,
         "show_on_board": bool(row["show_on_board"]),
         "account_id": row["account_id"],
+        "essential": bool(row["essential"]),
+        "profile_id": row["profile_id"],
     }
 
 
@@ -83,11 +85,12 @@ def create_line_item(profile_id):
         return jsonify({"error": error}), 400
     cursor = conn.execute(
         "INSERT INTO line_items (profile_id, bucket, name, amount, status, schedule_type, schedule_day, "
-        "weekday, week_ordinal, interval_weeks, anchor_date, show_on_board, account_id) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "weekday, week_ordinal, interval_weeks, anchor_date, show_on_board, account_id, essential) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (profile_id, data["bucket"], data["name"], data["amount"], status,
          sched["type"], sched["day"], sched["weekday"], sched["week_ordinal"],
-         sched["interval_weeks"], sched["anchor_date"], show_on_board, account_id),
+         sched["interval_weeks"], sched["anchor_date"], show_on_board, account_id,
+         1 if data.get("essential") else 0),
     )
     conn.commit()
     new_id = cursor.lastrowid
@@ -112,11 +115,18 @@ def update_line_item(profile_id, item_id):
     conn.execute(
         "UPDATE line_items SET bucket = ?, name = ?, amount = ?, status = ?, schedule_type = ?, "
         "schedule_day = ?, weekday = ?, week_ordinal = ?, interval_weeks = ?, anchor_date = ?, "
-        "show_on_board = ?, account_id = ? WHERE id = ? AND profile_id = ?",
+        "show_on_board = ?, account_id = ?, essential = ? WHERE id = ? AND profile_id = ?",
         (data["bucket"], data["name"], data["amount"], status,
          sched["type"], sched["day"], sched["weekday"], sched["week_ordinal"],
-         sched["interval_weeks"], sched["anchor_date"], show_on_board, account_id, item_id, profile_id),
+         sched["interval_weeks"], sched["anchor_date"], show_on_board, account_id,
+         1 if data.get("essential") else 0, item_id, profile_id),
     )
+    # Changing who a bill is for moves it to that person.
+    new_owner = data.get("profile_id")
+    if isinstance(new_owner, int) and not isinstance(new_owner, bool) and new_owner != profile_id:
+        if conn.execute("SELECT 1 FROM profiles WHERE id = ?", (new_owner,)).fetchone():
+            conn.execute("UPDATE line_items SET profile_id = ? WHERE id = ? AND profile_id = ?",
+                         (new_owner, item_id, profile_id))
     conn.commit()
     row = conn.execute(f"SELECT {_COLUMNS} FROM line_items WHERE id = ?", (item_id,)).fetchone()
     conn.close()

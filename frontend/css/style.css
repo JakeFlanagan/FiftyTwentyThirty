@@ -411,3 +411,10 @@ input.num-input { font-family: var(--mono); text-align: right; }
 .choice label.disabled { opacity: 0.55; cursor: not-allowed; }
 .choice input { margin-top: 3px; }
 .tiny { font-size: 12px; }
+
+/* Household budget */
+.checks { display: grid; gap: 6px; max-height: 260px; overflow-y: auto; padding: 8px; border: 1px solid var(--rule); background: var(--sheet); }
+.filter-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.filter-chips button { font: inherit; font-size: 12.5px; padding: 4px 10px; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink); cursor: pointer; }
+.filter-chips button[aria-pressed="true"] { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+#modal-overlay { overflow-y: auto; }

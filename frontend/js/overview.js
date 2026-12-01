@@ -118,12 +118,12 @@ function renderBalances(el, ov, profiles) {
   el.innerHTML = `
     <div class="scroll-x">
       <table class="bk">
-        <thead><tr><th>Account</th><th>Role</th><th>Bank</th><th class="num">Balance £</th><th class="next">Next movement</th></tr></thead>
+        <thead><tr><th>Account</th><th>Role</th><th>Bank</th><th class="num">Balance £</th><th class="num" title="The lowest the balance gets in the window shown: the float it needs">Lowest ahead £</th><th class="next">Next movement</th></tr></thead>
         <tbody>
           ${withAccounts
             .map(
               (p) => `
-            <tr class="grp"><td colspan="5">${escapeHtml(p.name)}</td></tr>
+            <tr class="grp"><td colspan="6">${escapeHtml(p.name)}</td></tr>
             ${p.accounts
               .map(
                 (a) => `
@@ -132,14 +132,15 @@ function renderBalances(el, ov, profiles) {
                 <td>${ROLE_LABELS[a.role]}</td>
                 <td>${escapeHtml(a.bank)}</td>
                 <td class="num ${a.shortfall ? "red strong" : ""}">${a.private ? '<span class="muted">private</span>' : money(a.balance)}</td>
+                <td class="num ${a.lowest && a.lowest.balance < 0 ? "red" : ""}" title="${a.lowest ? `${escapeHtml(a.lowest.name)} on ${a.lowest.date}` : ""}">${a.lowest && !a.private ? money(a.lowest.balance) : ""}</td>
                 <td class="next">${nextText(a)}</td>
               </tr>`
               )
               .join("")}
-            <tr class="sub"><td class="indent" colspan="3">Subtotal</td><td class="num">${money(p.balance)}</td><td></td></tr>`
+            <tr class="sub"><td class="indent" colspan="3">Subtotal</td><td class="num">${money(p.balance)}</td><td></td><td></td></tr>`
             )
             .join("")}
-          <tr class="tot"><td colspan="3">All accounts</td><td class="num">${money(ov.totals.balance)}</td><td></td></tr>
+          <tr class="tot"><td colspan="3">All accounts</td><td class="num">${money(ov.totals.balance)}</td><td></td><td></td></tr>
         </tbody>
       </table>
     </div>`;

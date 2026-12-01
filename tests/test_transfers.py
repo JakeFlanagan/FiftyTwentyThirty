@@ -143,9 +143,9 @@ def test_weekly_allowance_is_wants_left_over_days_to_payday():
               "schedule": {"type": "interval_weeks", "interval_weeks": 1, "anchor_date": "2026-12-04",
                            "day": None, "weekday": None, "week_ordinal": None}}
     got = ov_mod.allowance_amounts([weekly], {2: budget}, settings, _date(2026, 12, 1), _date(2027, 1, 1))
-    # Fridays 4, 11, 18, 25 Dec; payday 1 Jan. 280 over 28 days is 70 a week,
-    # and each week re-spreads what's left, so it stays level.
-    assert [got[(7, _date(2026, 12, d))] for d in (4, 11, 18, 25)] == [70.0, 70.0, 70.0, 70.0]
+    # Fridays 4, 11, 18, 25 Dec; payday 1 Jan. The top-ups start on the 4th,
+    # so they cover 28 of the cycle's 31 days: 280 x 28/31 over 4 weeks, level.
+    assert [got[(7, _date(2026, 12, d))] for d in (4, 11, 18, 25)] == [63.23, 63.23, 63.23, 63.23]
 
 
 def test_week_across_payday_borrows_from_next_cycle():
@@ -161,10 +161,11 @@ def test_week_across_payday_borrows_from_next_cycle():
                            "day": None, "weekday": None, "week_ordinal": None}}
     got = ov_mod.allowance_amounts([weekly], {1: budget}, settings, _date(2026, 12, 4), _date(2027, 1, 30))
     dec = [got[(1, _date(2026, 12, d))] for d in (4, 11, 18, 25)]
-    assert all(abs(x - 92.31) < 0.02 for x in dec)
+    # Started on the 4th, a day into the cycle: 30 of 31 days to fund.
+    assert all(abs(x - left * 30 / 31 / 30 * 7) < 0.02 for x in dec)
     jan1 = got[(1, _date(2027, 1, 1))]
     jan_rate = left / 31
-    assert abs(jan1 - (left - sum(dec) + jan_rate * 5)) < 0.02
+    assert abs(jan1 - (left * 30 / 31 - sum(dec) + jan_rate * 5)) < 0.02
     # January: 395.60 less the five days already paid, over the 26 days from the 8th.
     assert got[(1, _date(2027, 1, 8))] == round((left - jan_rate * 5) / 26 * 7, 2)
     assert 85 < jan1 < 95

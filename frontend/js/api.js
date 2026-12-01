@@ -110,3 +110,7 @@ export function commitCsv(pid, text, mode) {
 export const exportCsvUrl = (pid) => `/api/profiles/${pid}/csv/export`;
 export const templateCsvUrl = () => "/api/csv/template";
 export const exampleCsvUrl = () => "/api/csv/example";
+
+// Household budget
+export const getHousehold = () => request("/api/household");
+export const setShares = (shares) => request("/api/household/shares", json("PUT", { shares }));

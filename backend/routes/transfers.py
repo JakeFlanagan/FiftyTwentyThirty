@@ -1,3 +1,4 @@
+import json
 from datetime import date
 
 from flask import Blueprint, jsonify, request
@@ -10,10 +11,12 @@ transfers_bp = Blueprint("transfers", __name__)
 SCHEDULE_TYPES = ("monthday", "weekday_ordinal", "interval_weeks", "once")
 # fixed: the stored amount. wants_weekly: what's left of the receiver's Wants
 # for their pay cycle, spread over the days to their next payday, times 7.
-AMOUNT_MODES = ("fixed", "wants_weekly")
+# line_weekly: the monthly total of the named bill lines (food, fuel), spread
+# the same way.
+AMOUNT_MODES = ("fixed", "wants_weekly", "line_weekly")
 _SCHED = "t.schedule_type, t.schedule_day, t.weekday, t.week_ordinal, t.interval_weeks, t.anchor_date"
 _SELECT = (
-    f"SELECT t.id, t.name, t.amount, t.amount_mode, ta.private AS to_private, t.from_account_id, t.to_account_id, {_SCHED}, "
+    f"SELECT t.id, t.name, t.amount, t.amount_mode, t.line_item_ids, ta.private AS to_private, t.from_account_id, t.to_account_id, {_SCHED}, "
     "fa.profile_id AS from_profile_id, ta.profile_id AS to_profile_id, "
     "fp.name || ' ' || fa.name AS from_name, tp.name || ' ' || ta.name AS to_name "
     "FROM transfers t "
@@ -31,6 +34,7 @@ def serialize(row, today=None):
         "custom_name": row["name"],
         "amount": row["amount"],
         "amount_mode": row["amount_mode"],
+        "line_item_ids": json.loads(row["line_item_ids"] or "[]"),
         "to_private": bool(row["to_private"]),
         "from_account_id": row["from_account_id"],
         "to_account_id": row["to_account_id"],
@@ -81,10 +85,22 @@ def _validate(conn, data):
         return None, "day of month is required"
     if mode != "fixed" and sched["type"] == "once":
         return None, "a worked-out amount needs a repeating schedule"
+    line_ids = []
+    if mode == "line_weekly":
+        raw_ids = data.get("line_item_ids")
+        if not isinstance(raw_ids, list) or not raw_ids or not all(isinstance(i, int) and not isinstance(i, bool) for i in raw_ids):
+            return None, "choose the bill lines this top-up pays for"
+        found = conn.execute(
+            f"SELECT COUNT(*) FROM line_items WHERE id IN ({','.join('?' * len(raw_ids))})", raw_ids
+        ).fetchone()[0]
+        if found != len(set(raw_ids)):
+            return None, "bill line not found"
+        line_ids = sorted(set(raw_ids))
     return {
         "name": str(data.get("name") or "").strip(),
         "amount": round(float(amount), 2),
         "amount_mode": mode,
+        "line_item_ids": json.dumps(line_ids),
         "from_account_id": ids[0],
         "to_account_id": ids[1],
         "sched": sched,
@@ -93,7 +109,7 @@ def _validate(conn, data):
 
 def _params(v):
     s = v["sched"]
-    return (v["name"], v["amount"], v["amount_mode"], v["from_account_id"], v["to_account_id"],
+    return (v["name"], v["amount"], v["amount_mode"], v["line_item_ids"], v["from_account_id"], v["to_account_id"],
             s["type"], s["day"], s["weekday"], s["week_ordinal"], s["interval_weeks"], s["anchor_date"])
 
 
@@ -119,8 +135,8 @@ def create_transfer():
         conn.close()
         return jsonify({"error": error}), 400
     cur = conn.execute(
-        "INSERT INTO transfers (name, amount, amount_mode, from_account_id, to_account_id, schedule_type, schedule_day, "
-        "weekday, week_ordinal, interval_weeks, anchor_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO transfers (name, amount, amount_mode, line_item_ids, from_account_id, to_account_id, schedule_type, "
+        "schedule_day, weekday, week_ordinal, interval_weeks, anchor_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         _params(v),
     )
     conn.commit()
@@ -137,7 +153,7 @@ def update_transfer(transfer_id):
         conn.close()
         return jsonify({"error": error}), 400
     conn.execute(
-        "UPDATE transfers SET name = ?, amount = ?, amount_mode = ?, from_account_id = ?, to_account_id = ?, schedule_type = ?, "
+        "UPDATE transfers SET name = ?, amount = ?, amount_mode = ?, line_item_ids = ?, from_account_id = ?, to_account_id = ?, schedule_type = ?, "
         "schedule_day = ?, weekday = ?, week_ordinal = ?, interval_weeks = ?, anchor_date = ? WHERE id = ?",
         (*_params(v), transfer_id),
     )

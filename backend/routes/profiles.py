@@ -10,7 +10,7 @@ PROFILE_TABLES = ("line_items", "income_sources", "pots", "accounts", "settings"
 def list_profile_rows(conn):
     # People alphabetically, the household always last.
     return conn.execute(
-        "SELECT id, name, kind FROM profiles "
+        "SELECT id, name, kind, wants_share FROM profiles "
         "ORDER BY CASE kind WHEN 'household' THEN 1 ELSE 0 END, name COLLATE NOCASE"
     ).fetchall()
 

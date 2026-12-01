@@ -38,8 +38,8 @@ export async function renderSchedulePage(container) {
     if (e.auto && e.leg === "transfer_out" && !nextAuto.has(e.source.id)) nextAuto.set(e.source.id, -e.amount);
   }
   const transferAmount = (t) =>
-    t.amount_mode === "wants_weekly"
-      ? `<span class="muted tiny">from Wants</span> ${nextAuto.has(t.id) ? money(nextAuto.get(t.id)) : "auto"}`
+    t.amount_mode !== "fixed"
+      ? `<span class="muted tiny">${t.amount_mode === "wants_weekly" ? "from Wants" : "bill lines"}</span> ${nextAuto.has(t.id) ? money(nextAuto.get(t.id)) : "auto"}`
       : money(t.amount);
   const rows = [];
   transfers.forEach((x) => rows.push({ profile: nameOf.get(x.from_profile_id), kind: "transfer", label: "Transfer", x }));

@@ -8,9 +8,9 @@ import { ROLE_LABELS, money } from "./format.js";
 
 const DEFAULT_ROLE = { income: "income", needs: "bills", wants: "spending", savings: "savings" };
 
-function personSelect(profiles, selectedId) {
+function personSelect(profiles, selectedId, label = "Person") {
   return `
-    <label class="field">Person
+    <label class="field">${label}
       <select id="ed-person">
         ${profiles.map((p) => `<option value="${p.id}" ${p.id === selectedId ? "selected" : ""}>${escapeHtml(p.name)}</option>`).join("")}
       </select>
@@ -91,7 +91,7 @@ export function openIncomeModal({ profiles, accounts, profileId, existing = null
     `
     <h3>${existing ? "Edit" : "Add"} income</h3>
     <form class="form" novalidate>
-      ${choosePerson && !existing ? personSelect(profiles, profileId) : ""}
+      ${choosePerson || existing ? personSelect(profiles, profileId, "Whose income") : ""}
       <label class="field">Name<input id="ed-name" value="${existing ? escapeHtml(existing.name) : ""}" required></label>
       <div class="form-row">
         <label class="field">Amount £<input id="ed-amount" class="num-input" inputmode="decimal" value="${existing ? existing.amount.toFixed(2) : ""}"></label>
@@ -110,6 +110,7 @@ export function openIncomeModal({ profiles, accounts, profileId, existing = null
             amount: readNumber(body, "#ed-amount"),
             schedule: readScheduleFields(body.querySelector("#ed-schedule")),
             account_id: body.querySelector("#ed-account").value ? parseInt(body.querySelector("#ed-account").value, 10) : null,
+            profile_id: pidOf(),
           };
           if (!data.name) throw new Error("Give it a name.");
           if (Number.isNaN(data.amount)) throw new Error("Enter an amount.");
@@ -131,12 +132,20 @@ export function openLineItemModal({ profiles, accounts, profileId, bucket, label
     `
     <h3>${existing ? "Edit" : "Add"} item <span class="muted">· ${escapeHtml(label)}</span></h3>
     <form class="form" novalidate>
-      ${choosePerson && !existing ? personSelect(profiles, profileId) : ""}
+      <div class="form-row">
+        ${choosePerson || existing ? personSelect(profiles, profileId, "Who it's for") : ""}
+        ${isSavings ? "" : `<label class="field">Counts as
+          <select id="ed-bucket">
+            <option value="needs" ${bucket === "needs" ? "selected" : ""}>${escapeHtml((labels && labels.needs) || "Needs")}</option>
+            <option value="wants" ${bucket === "wants" ? "selected" : ""}>${escapeHtml((labels && labels.wants) || "Wants")}</option>
+          </select></label>`}
+      </div>
       <label class="field">Name<input id="ed-name" value="${existing ? escapeHtml(existing.name) : ""}"></label>
       <div class="form-row">
         <label class="field">Amount £<input id="ed-amount" class="num-input" inputmode="decimal" value="${existing ? existing.amount.toFixed(2) : ""}"></label>
         <label class="field">${isSavings ? "Goes to" : "Paid from"}<select id="ed-account">${accountOptions(accounts, profiles, accountId)}</select></label>
       </div>
+      ${isSavings ? "" : `<label class="check"><input type="checkbox" id="ed-essential" ${existing && existing.essential ? "checked" : ""}> Essential: must be paid whatever happens</label>`}
       <label class="field">Flag
         <select id="ed-status">
           <option value="normal" ${status === "normal" ? "selected" : ""}>Normal</option>
@@ -155,7 +164,9 @@ export function openLineItemModal({ profiles, accounts, profileId, bucket, label
       wire(body, {
         onSave: async () => {
           const data = {
-            bucket,
+            bucket: body.querySelector("#ed-bucket") ? body.querySelector("#ed-bucket").value : bucket,
+            essential: !!(body.querySelector("#ed-essential") && body.querySelector("#ed-essential").checked),
+            profile_id: pidOf(),
             name: body.querySelector("#ed-name").value.trim(),
             amount: readNumber(body, "#ed-amount"),
             status: body.querySelector("#ed-status").value,
@@ -294,8 +305,10 @@ export function openTransferModal({ profiles, accounts, existing = null, prefill
       </div>
       <div class="choice">
         <label><input type="radio" name="ed-mode" value="fixed" ${mode === "fixed" ? "checked" : ""}> <span>Fixed amount</span></label>
-        <label><input type="radio" name="ed-mode" value="wants_weekly" ${mode === "wants_weekly" ? "checked" : ""}> <span>Work it out from Wants<br><span class="muted tiny">What's left of the receiver's Wants for this pay cycle, divided by the days to their next payday, times 7. Recalculated each time; a week that runs past payday takes those days from the next cycle's Wants.</span></span></label>
+        <label><input type="radio" name="ed-mode" value="wants_weekly" ${mode === "wants_weekly" ? "checked" : ""}> <span>Their share of Wants<br><span class="muted tiny">The receiver's share of the household Wants, less their own Wants items, spread over the days to the next reset. Recalculated each time; a week that runs past the reset takes those days from the next month.</span></span></label>
+        <label><input type="radio" name="ed-mode" value="line_weekly" ${mode === "line_weekly" ? "checked" : ""}> <span>Pay for bill lines<br><span class="muted tiny">For a food or fuel card: the monthly total of the lines ticked below, spread the same way. Those lines then come off the timeline, since this top-up stands in for them.</span></span></label>
       </div>
+      <div id="ed-lines" class="hidden"></div>
       <div class="form-row">
         <label class="field" id="ed-amount-field">Amount £<input id="ed-amount" class="num-input" inputmode="decimal" value="${amount ? amount.toFixed(2) : ""}"></label>
         <label class="field">Label<input id="ed-name" value="${existing ? escapeHtml(existing.custom_name || "") : ""}" placeholder="optional"></label>
@@ -307,7 +320,28 @@ export function openTransferModal({ profiles, accounts, existing = null, prefill
     (body) => {
       renderScheduleFields(body.querySelector("#ed-schedule"), schedule, { allowOnce: true });
       const modeNow = () => body.querySelector('input[name="ed-mode"]:checked').value;
-      const syncMode = () => body.querySelector("#ed-amount-field").classList.toggle("hidden", modeNow() !== "fixed");
+      const linesBox = body.querySelector("#ed-lines");
+      const chosen = new Set(existing ? existing.line_item_ids || [] : []);
+      let linesLoaded = false;
+      const loadLines = async () => {
+        if (linesLoaded) return;
+        linesLoaded = true;
+        linesBox.innerHTML = '<p class="section-note">Loading bill lines…</p>';
+        try {
+          const hb = await api.getHousehold();
+          const lines = hb.lines.filter((l) => l.bucket !== "savings").sort((a, b) => a.person.localeCompare(b.person) || a.name.localeCompare(b.name));
+          linesBox.innerHTML = `<div class="field">Lines this top-up pays for<div class="checks">${lines
+            .map((l) => `<label class="check"><input type="checkbox" data-line="${l.id}" ${chosen.has(l.id) ? "checked" : ""}> ${escapeHtml(l.person)}: ${escapeHtml(l.name)} <span class="muted mono">£${money(l.monthly)}/month</span></label>`)
+            .join("")}</div></div>`;
+        } catch (err) {
+          linesBox.innerHTML = `<div class="notice red">${escapeHtml(err.message || err)}</div>`;
+        }
+      };
+      const syncMode = () => {
+        body.querySelector("#ed-amount-field").classList.toggle("hidden", modeNow() !== "fixed");
+        linesBox.classList.toggle("hidden", modeNow() !== "line_weekly");
+        if (modeNow() === "line_weekly") loadLines();
+      };
       body.querySelectorAll('input[name="ed-mode"]').forEach((r) => r.addEventListener("change", syncMode));
       syncMode();
       wire(body, {
@@ -316,6 +350,7 @@ export function openTransferModal({ profiles, accounts, existing = null, prefill
           const data = {
             name: body.querySelector("#ed-name").value.trim(),
             amount_mode: modeNow(),
+            line_item_ids: [...body.querySelectorAll("[data-line]:checked")].map((c) => parseInt(c.dataset.line, 10)),
             amount: modeNow() === "fixed" ? readNumber(body, "#ed-amount") : null,
             from_account_id: pick("#ed-from"),
             to_account_id: pick("#ed-to"),
@@ -324,6 +359,7 @@ export function openTransferModal({ profiles, accounts, existing = null, prefill
           if (!data.from_account_id || !data.to_account_id) throw new Error("Choose both accounts.");
           if (data.from_account_id === data.to_account_id) throw new Error("From and to must be different accounts.");
           if (data.amount_mode === "fixed" && (Number.isNaN(data.amount) || data.amount <= 0)) throw new Error("Enter an amount.");
+          if (data.amount_mode === "line_weekly" && !data.line_item_ids.length) throw new Error("Tick the lines this top-up pays for.");
           if (data.amount_mode !== "fixed" && data.schedule.type === "once") throw new Error("A worked-out amount needs a repeating schedule, e.g. every 1 week.");
           if (existing) await api.updateTransfer(existing.id, data);
           else await api.createTransfer(data);

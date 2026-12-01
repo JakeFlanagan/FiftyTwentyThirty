@@ -3,6 +3,7 @@ from datetime import date
 from flask import Blueprint, jsonify
 
 from backend import calculations as calc
+from backend import household as hh
 from backend import schedule as schedule_mod
 from backend.db import get_connection
 from backend.overview import cross_person_transfers
@@ -17,10 +18,12 @@ BUCKETS = ["needs", "wants", "savings"]
 def get_summary(profile_id):
     conn = get_connection()
     income_rows = conn.execute(
-        "SELECT amount FROM income_sources WHERE profile_id = ?", (profile_id,)
+        "SELECT amount, schedule_type, schedule_day, weekday, week_ordinal, interval_weeks, anchor_date "
+        "FROM income_sources WHERE profile_id = ?", (profile_id,)
     ).fetchall()
     item_rows = conn.execute(
-        "SELECT bucket, amount FROM line_items WHERE profile_id = ?", (profile_id,)
+        "SELECT bucket, amount, schedule_type, schedule_day, weekday, week_ordinal, interval_weeks, anchor_date "
+        "FROM line_items WHERE profile_id = ?", (profile_id,)
     ).fetchall()
     settings_row = conn.execute(
         "SELECT schedule_type, schedule_day, weekday, week_ordinal, interval_weeks, anchor_date, "
@@ -30,8 +33,10 @@ def get_summary(profile_id):
     conn.close()
     transfers_in, transfers_out = cross_person_transfers(transfers, profile_id)
 
-    income_sources = [dict(r) for r in income_rows]
-    line_items = [dict(r) for r in item_rows]
+    # Monthly figures: a 4-weekly payment counts 13/12 of itself each month.
+    income_sources = [{"amount": hh.per_month(r["amount"], schedule_mod.schedule_from_row(r))} for r in income_rows]
+    line_items = [{"bucket": r["bucket"], "amount": hh.per_month(r["amount"], schedule_mod.schedule_from_row(r))}
+                  for r in item_rows]
     income = calc.total_income(income_sources)
     used_amount = calc.used(line_items)
 
