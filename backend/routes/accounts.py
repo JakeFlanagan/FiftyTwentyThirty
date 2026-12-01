@@ -9,7 +9,8 @@ accounts_bp = Blueprint("accounts", __name__)
 ROLES = ("income", "bills", "spending", "savings", "other")
 _COLUMNS = (
     "a.id, a.profile_id, p.name AS owner, a.name, a.role, a.bank, a.balance, a.balance_updated, a.sort_order, "
-    "a.connection_id, a.balance_source, a.txn_through"
+    "a.connection_id, a.balance_source, a.txn_through, "
+    "(SELECT MAX(t.date) FROM transactions t WHERE t.account_id = a.id) AS data_through"
 )
 _ROLE_ORDER = "CASE a.role WHEN 'income' THEN 0 WHEN 'bills' THEN 1 WHEN 'spending' THEN 2 WHEN 'savings' THEN 3 ELSE 4 END"
 

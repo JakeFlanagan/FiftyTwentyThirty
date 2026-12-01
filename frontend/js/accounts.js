@@ -40,7 +40,7 @@ export async function renderAccounts(container) {
     ${notice.error ? `<div class="notice red">Bank connection didn't finish: ${escapeHtml(notice.error)}</div>` : ""}
     <section class="section">
       ${sectionHead(1, "Accounts", '<div class="section-tools"><button type="button" class="btn btn-primary" id="acc-add">Add account</button></div>')}
-      <p class="section-note">Balances come from a linked bank, an imported statement, or are typed in. "Data to" is how far transactions reach, which is what lets missed payments be spotted.</p>
+      <p class="section-note">Balances come from a linked bank, an imported statement, or are typed in. "Data to" is the newest transaction held, which can trail the last sync when a bank is slow to report. Payments are only called missed once the data reaches past them.</p>
       <div class="scroll-x">
         <table class="lt">
           <thead><tr><th>Account</th><th>Role</th><th>Bank</th><th>Source</th><th class="num">Balance £</th><th>Updated</th><th>Data to</th><th style="width:1%"></th></tr></thead>
@@ -61,7 +61,7 @@ export async function renderAccounts(container) {
                   <td class="tiny">${sourceCell(a)}</td>
                   <td class="num">${money(a.balance)}</td>
                   <td title="${a.balance_updated ? shortDate(a.balance_updated) : ""}">${ageText(a.balance_updated, today)}</td>
-                  <td class="mono tiny">${a.txn_through ? shortDate(a.txn_through) : '<span class="muted">none</span>'}</td>
+                  <td class="mono tiny" title="${a.txn_through ? `Last synced or imported ${shortDate(a.txn_through)}` : ""}">${a.data_through ? shortDate(a.data_through) : '<span class="muted">none</span>'}</td>
                   <td style="white-space:nowrap">
                     ${a.connection_id ? "" : `<button type="button" class="btn btn-small" data-balance="${a.id}">Balance</button>`}
                     <button type="button" class="btn btn-small" data-import="${a.id}">Import</button>

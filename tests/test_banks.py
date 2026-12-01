@@ -417,6 +417,32 @@ def test_missed_needs_data_past_grace():
     assert reconcile.missed([e], {}, accounts, date(2026, 12, 5), {reconcile.event_key(e)}) == []
 
 
+def test_split_payment_matches_bill():
+    d = date(2026, 11, 22)
+    e = {**_event(d, -7.99), "name": "Ring"}
+    txns = [
+        {"id": 1, "account_id": 1, "date": "2026-11-23", "amount": -4.99, "description": "Card 50, Ring Solo Plan"},
+        {"id": 2, "account_id": 1, "date": "2026-11-23", "amount": -3.00, "description": "Card 50, Ring Ai Solo Plan"},
+        {"id": 3, "account_id": 1, "date": "2026-11-23", "amount": -3.00, "description": "Coffee"},
+    ]
+    m = reconcile.match([e], txns)[reconcile.event_key(e)]
+    assert m["amount"] == -7.99 and sorted(p["id"] for p in m["parts"]) == [1, 2]
+    # Two unrelated payments that happen to add up don't count.
+    other = {**_event(d, -6.0, sid=9), "name": "Gym"}
+    assert reconcile.match([other], txns) == {}
+
+
+def test_missed_waits_for_data_not_sync_date():
+    """Synced on the 1st, but the bank's newest transaction is the 25th: a bill
+    due on the 28th isn't known to be missed yet."""
+    e = _event(date(2026, 11, 28), -12.99)
+    accounts = [{"id": 1, "txn_through": "2026-12-01"}]
+    txns = [{"id": 1, "account_id": 1, "date": "2026-11-25", "amount": -5.0}]
+    assert reconcile.missed([e], {}, accounts, date(2026, 12, 1), transactions=txns) == []
+    txns.append({"id": 2, "account_id": 1, "date": "2026-11-30", "amount": -1.0})
+    assert reconcile.missed([e], {}, accounts, date(2026, 12, 2), transactions=txns) == [e]
+
+
 def test_overview_reports_missed_and_done(client, people):
     jake = people[0]
     acc = client.post(f"/api/profiles/{jake}/accounts", json={"name": "Bills", "role": "bills", "balance": 100}).get_json()

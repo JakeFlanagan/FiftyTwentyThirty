@@ -326,7 +326,7 @@ def build_overview(profiles, settings, income, items, accounts, today, days, tra
     past = build_events(profiles, income, items, today - timedelta(days=reconcile.LOOKBACK_DAYS),
                         today + timedelta(days=1), transfers)
     matches = reconcile.match(past, transactions)
-    missed_events = reconcile.missed(past, matches, accounts, today, set(dismissed))
+    missed_events = reconcile.missed(past, matches, accounts, today, set(dismissed), transactions)
     missed_keys = {reconcile.event_key(e) for e in missed_events}
 
     events = build_events(profiles, income, items, start, end, transfers)
