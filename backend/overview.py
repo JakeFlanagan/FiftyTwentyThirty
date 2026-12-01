@@ -443,7 +443,8 @@ def build_overview(profiles, settings, income, items, accounts, today, days, tra
     for e in events:
         e["done"] = e["date"] == today and reconcile.event_key(e) in matches
     lows, mins = apply_running_balances(events, accounts)
-    lowest = {}
+    # Lowest projected balance, counting today's as the starting point.
+    lowest = {a["id"]: {"balance": a["balance"], "date": today.isoformat(), "name": "today"} for a in accounts}
     for e in events:
         acc = e.get("account_id")
         if e.get("balance_after") is None or acc is None:
