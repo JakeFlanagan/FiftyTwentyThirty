@@ -9,7 +9,7 @@ accounts_bp = Blueprint("accounts", __name__)
 ROLES = ("income", "bills", "spending", "savings", "other")
 _COLUMNS = (
     "a.id, a.profile_id, p.name AS owner, a.name, a.role, a.bank, a.balance, a.balance_updated, a.sort_order, "
-    "a.connection_id, a.balance_source, a.txn_through, "
+    "a.connection_id, a.balance_source, a.txn_through, a.private, "
     "(SELECT MAX(t.date) FROM transactions t WHERE t.account_id = a.id) AS data_through"
 )
 _ROLE_ORDER = "CASE a.role WHEN 'income' THEN 0 WHEN 'bills' THEN 1 WHEN 'spending' THEN 2 WHEN 'savings' THEN 3 ELSE 4 END"
@@ -63,6 +63,8 @@ def _validate(data, partial=False):
         if isinstance(balance, bool) or not isinstance(balance, (int, float)) or balance != balance:
             return None, "balance must be a number"
         out["balance"] = round(float(balance), 2)
+    if "private" in data:
+        out["private"] = 1 if data["private"] else 0
     if "profile_id" in data:
         if not isinstance(data["profile_id"], int) or isinstance(data["profile_id"], bool):
             return None, "profile_id must be an integer"
@@ -96,8 +98,9 @@ def create_account(profile_id):
         conn.close()
         return jsonify({"error": "profile not found"}), 404
     cursor = conn.execute(
-        "INSERT INTO accounts (profile_id, name, role, bank, balance, balance_updated) VALUES (?, ?, ?, ?, ?, ?)",
-        (profile_id, data["name"], data["role"], data["bank"], data["balance"], date.today().isoformat()),
+        "INSERT INTO accounts (profile_id, name, role, bank, balance, balance_updated, private) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (profile_id, data["name"], data["role"], data["bank"], data["balance"], date.today().isoformat(),
+         data.get("private", 0)),
     )
     conn.commit()
     row = _get(conn, cursor.lastrowid)

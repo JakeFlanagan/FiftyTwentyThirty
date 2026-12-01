@@ -157,6 +157,12 @@ def _migrate(conn):
     ):
         if col not in account_cols:
             conn.execute(f"ALTER TABLE accounts ADD COLUMN {col} {ddl}")
+    # Private accounts (a card someone keeps to themselves) are only a destination.
+    if "private" not in _column_names(conn, "accounts"):
+        conn.execute("ALTER TABLE accounts ADD COLUMN private INTEGER NOT NULL DEFAULT 0")
+    # Transfers can work out their own amount (e.g. weekly spending money).
+    if "amount_mode" not in _column_names(conn, "transfers"):
+        conn.execute("ALTER TABLE transfers ADD COLUMN amount_mode TEXT NOT NULL DEFAULT 'fixed'")
     if "bank" not in _column_names(conn, "connections"):
         conn.execute("ALTER TABLE connections ADD COLUMN bank TEXT")
     _drop_provider_check(conn)

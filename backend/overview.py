@@ -36,12 +36,15 @@ def _money(x):
 _DAY_ORDER = {"income": 0, "transfer_in": 1, "transfer_out": 2}
 
 
-def build_events(profiles, income, items, start, end, transfers=()):
+def build_events(profiles, income, items, start, end, transfers=(), amounts=None):
     """Every scheduled income, bill and transfer between start and end, oldest first.
 
     Savings line items are allocations rather than payments, so they never
-    carry a date and never appear here.
+    carry a date and never appear here. amounts holds worked-out transfer
+    amounts by (transfer id, date). Money going into a private account only
+    shows as leaving the account it came from.
     """
+    amounts = amounts or {}
     names = {p["id"]: p["name"] for p in profiles}
     events = []
     for src in income:
@@ -62,19 +65,84 @@ def build_events(profiles, income, items, start, end, transfers=()):
             })
     for t in transfers:
         for d in occurrences(t["schedule"], start, end):
-            base = {"date": d, "kind": "transfer", "source": {"type": "transfer", "id": t["id"]}}
+            amount = amounts.get((t["id"], d), t["amount"])
+            base = {"date": d, "kind": "transfer", "source": {"type": "transfer", "id": t["id"]},
+                    "auto": t.get("amount_mode", "fixed") != "fixed"}
             events.append({
                 **base, "leg": "transfer_out", "profile_id": t["from_profile_id"],
                 "person": names.get(t["from_profile_id"], ""), "name": f"\u2192 {t['to_name']}",
-                "amount": _money(-t["amount"]), "account_id": t["from_account_id"],
+                "amount": _money(-amount), "account_id": t["from_account_id"],
             })
+            if t.get("to_private"):
+                continue
             events.append({
                 **base, "leg": "transfer_in", "profile_id": t["to_profile_id"],
                 "person": names.get(t["to_profile_id"], ""), "name": f"\u2190 {t['from_name']}",
-                "amount": _money(t["amount"]), "account_id": t["to_account_id"],
+                "amount": _money(amount), "account_id": t["to_account_id"],
             })
     events.sort(key=lambda e: (e["date"], _DAY_ORDER.get(e.get("leg") or e["kind"], 3), e["name"].lower()))
     return events
+
+
+def wants_left(budget):
+    """The receiver's Wants target for the cycle less the Wants items planned."""
+    w = budget["buckets"]["wants"]
+    return _money(budget["income"] * w["target_pct"] - w["amount"])
+
+
+def _cycle(reset, d):
+    """The pay cycle (start, next payday) that day d falls in."""
+    if reset["type"] == "none":
+        return d, d + timedelta(days=7)
+    before = occurrences(reset, d - timedelta(days=120), d + timedelta(days=1))
+    nxt = sched_mod.next_occurrence(reset, d, inclusive=False)
+    return (before[-1] if before else d), (nxt or d + timedelta(days=7))
+
+
+def allowance_amounts(transfers, budgets, settings, start, end):
+    """Amounts for transfers that work out their own size, by (id, date).
+
+    wants_weekly: each transfer pays for the days until the next one (a week,
+    for a weekly transfer). Days before the receiver's next payday are paid at
+    what's left of this cycle's Wants divided by the days left to payday, so
+    each transfer re-spreads whatever earlier ones didn't use. Days past
+    payday come out of the next cycle's Wants, and that cycle starts with
+    those days already paid for.
+    """
+    out = {}
+    for t in transfers:
+        if t.get("amount_mode") != "wants_weekly" or t["to_profile_id"] not in budgets:
+            continue
+        pid = t["to_profile_id"]
+        reset = sched_mod.schedule_from_row(settings[pid])
+        allowance = max(0.0, wants_left(budgets[pid]))
+
+        def span(o):
+            nxt = sched_mod.next_occurrence(t["schedule"], o, inclusive=False)
+            return min(31, (nxt - o).days) if nxt else 7
+
+        def rate(cycle_start):
+            _, payday = _cycle(reset, cycle_start)
+            return allowance / max(1, (payday - cycle_start).days)
+
+        for d in occurrences(t["schedule"], start, end):
+            cycle_start, payday = _cycle(reset, d)
+            # Days of this cycle already paid for by the last transfer of the one before.
+            left = allowance
+            before = occurrences(t["schedule"], cycle_start - timedelta(days=31), cycle_start)
+            if before and (before[-1] + timedelta(days=span(before[-1]))) > cycle_start:
+                spill = (before[-1] + timedelta(days=span(before[-1])) - cycle_start).days
+                left -= rate(cycle_start) * spill
+            for o in occurrences(t["schedule"], cycle_start, payday):
+                days_left = (payday - o).days
+                covers = span(o)
+                this_cycle = left / days_left * min(covers, days_left) if left > 0 else 0.0
+                left -= this_cycle
+                if o == d:
+                    next_cycle = rate(payday) * max(0, covers - days_left)
+                    out[(t["id"], d)] = _money(this_cycle + next_cycle)
+                    break
+    return out
 
 
 def apply_running_balances(events, accounts):
@@ -321,15 +389,29 @@ def build_overview(profiles, settings, income, items, accounts, today, days, tra
     start = today
     end = today + timedelta(days=days)
     names = {p["id"]: p["name"] for p in profiles}
+    all_accounts = accounts
+    # Private accounts have no balance to watch; they're only somewhere money goes.
+    accounts = [a for a in all_accounts if not a.get("private")]
+
+    budgets = {}
+    for p in profiles:
+        tin, tout = cross_person_transfers(transfers, p["id"])
+        budgets[p["id"]] = person_budget(
+            settings[p["id"]],
+            [s for s in income if s["profile_id"] == p["id"]],
+            [i for i in items if i["profile_id"] == p["id"]],
+            tin, tout,
+        )
+    past_start = today - timedelta(days=reconcile.LOOKBACK_DAYS)
+    amounts = allowance_amounts(transfers, budgets, settings, past_start, end)
 
     # What should have happened recently, and what actually did.
-    past = build_events(profiles, income, items, today - timedelta(days=reconcile.LOOKBACK_DAYS),
-                        today + timedelta(days=1), transfers)
+    past = build_events(profiles, income, items, past_start, today + timedelta(days=1), transfers, amounts)
     matches = reconcile.match(past, transactions)
     missed_events = reconcile.missed(past, matches, accounts, today, set(dismissed), transactions)
     missed_keys = {reconcile.event_key(e) for e in missed_events}
 
-    events = build_events(profiles, income, items, start, end, transfers)
+    events = build_events(profiles, income, items, start, end, transfers, amounts)
     for e in events:
         e["done"] = e["date"] == today and reconcile.event_key(e) in matches
     lows, mins = apply_running_balances(events, accounts)
@@ -358,19 +440,10 @@ def build_overview(profiles, settings, income, items, accounts, today, days, tra
         })
     recent.sort(key=lambda r: r["date"], reverse=True)
 
-    budgets = {}
-    for p in profiles:
-        tin, tout = cross_person_transfers(transfers, p["id"])
-        budgets[p["id"]] = person_budget(
-            settings[p["id"]],
-            [s for s in income if s["profile_id"] == p["id"]],
-            [i for i in items if i["profile_id"] == p["id"]],
-            tin, tout,
-        )
     extra = missed_exceptions(missed_events, accounts, names) + connection_exceptions(connections, names, today)
     exceptions = build_exceptions(profiles, accounts, events, lows, mins, budgets, today, extra)
 
-    acc_by_id = {a["id"]: a for a in accounts}
+    acc_by_id = {a["id"]: a for a in all_accounts}
     next_event = {}
     for e in events:
         if e["account_id"] is not None and e["account_id"] not in next_event:
@@ -379,7 +452,7 @@ def build_overview(profiles, settings, income, items, accounts, today, days, tra
     people = []
     for p in profiles:
         p_accounts = []
-        for a in accounts:
+        for a in all_accounts:
             if a["profile_id"] != p["id"]:
                 continue
             nxt = next_event.get(a["id"])
@@ -394,7 +467,7 @@ def build_overview(profiles, settings, income, items, accounts, today, days, tra
         sched = sched_mod.schedule_from_row(settings[p["id"]])
         people.append({
             "id": p["id"], "name": p["name"], "kind": p["kind"], "status": status,
-            "balance": _money(sum(a["balance"] for a in p_accounts)),
+            "balance": _money(sum(a["balance"] for a in p_accounts if not a.get("private"))),
             "accounts": p_accounts,
             "budget": budgets[p["id"]],
             "next_reset": sched_mod.next_occurrence(sched, today, inclusive=False).isoformat(),

@@ -193,6 +193,8 @@ export function openAccountModal({ profiles, profileId, existing = null }) {
         </label>
         <label class="field">Balance £<input id="ed-balance" class="num-input" inputmode="decimal" value="${existing ? existing.balance.toFixed(2) : "0.00"}"></label>
       </div>
+      <label class="check"><input type="checkbox" id="ed-private" ${existing && existing.private ? "checked" : ""}> Private: don't track this account's balance or spending</label>
+      <p class="section-note">For someone's own spending card. Money sent to it counts as spent, and the app never asks for its balance.</p>
       ${actions(existing, "Delete account")}
     </form>`,
     (body) => {
@@ -204,8 +206,10 @@ export function openAccountModal({ profiles, profileId, existing = null }) {
             role: body.querySelector("#ed-role").value,
             balance: readNumber(body, "#ed-balance"),
             profile_id: parseInt(body.querySelector("#ed-person").value, 10),
+            private: body.querySelector("#ed-private").checked,
           };
           if (!data.name) throw new Error("Give the account a name.");
+          if (data.private && Number.isNaN(data.balance)) data.balance = 0;
           if (Number.isNaN(data.balance)) throw new Error("Enter a balance.");
           if (existing) await api.updateAccount(existing.id, data);
           else await api.createAccount(data.profile_id, data);
@@ -278,6 +282,7 @@ export function openTransferModal({ profiles, accounts, existing = null, prefill
   const from = existing ? existing.from_account_id : prefill ? prefill.from_account_id : null;
   const to = existing ? existing.to_account_id : prefill ? prefill.to_account_id : null;
   const amount = existing ? existing.amount : prefill ? prefill.amount : null;
+  const mode = existing ? existing.amount_mode || "fixed" : "fixed";
   const schedule = existing ? existing.schedule : prefill ? { type: "once", anchor_date: prefill.date } : null;
   openModal(
     `
@@ -287,8 +292,12 @@ export function openTransferModal({ profiles, accounts, existing = null, prefill
         <label class="field">From<select id="ed-from">${accountOptions(accounts, profiles, from).replace('<option value="">No account</option>', '<option value="">Choose…</option>')}</select></label>
         <label class="field">To<select id="ed-to">${accountOptions(accounts, profiles, to).replace('<option value="">No account</option>', '<option value="">Choose…</option>')}</select></label>
       </div>
+      <div class="choice">
+        <label><input type="radio" name="ed-mode" value="fixed" ${mode === "fixed" ? "checked" : ""}> <span>Fixed amount</span></label>
+        <label><input type="radio" name="ed-mode" value="wants_weekly" ${mode === "wants_weekly" ? "checked" : ""}> <span>Work it out from Wants<br><span class="muted tiny">What's left of the receiver's Wants for this pay cycle, divided by the days to their next payday, times 7. Recalculated each time; a week that runs past payday takes those days from the next cycle's Wants.</span></span></label>
+      </div>
       <div class="form-row">
-        <label class="field">Amount £<input id="ed-amount" class="num-input" inputmode="decimal" value="${amount != null ? amount.toFixed(2) : ""}"></label>
+        <label class="field" id="ed-amount-field">Amount £<input id="ed-amount" class="num-input" inputmode="decimal" value="${amount ? amount.toFixed(2) : ""}"></label>
         <label class="field">Label<input id="ed-name" value="${existing ? escapeHtml(existing.custom_name || "") : ""}" placeholder="optional"></label>
       </div>
       <div id="ed-schedule" class="form"></div>
@@ -297,19 +306,25 @@ export function openTransferModal({ profiles, accounts, existing = null, prefill
     </form>`,
     (body) => {
       renderScheduleFields(body.querySelector("#ed-schedule"), schedule, { allowOnce: true });
+      const modeNow = () => body.querySelector('input[name="ed-mode"]:checked').value;
+      const syncMode = () => body.querySelector("#ed-amount-field").classList.toggle("hidden", modeNow() !== "fixed");
+      body.querySelectorAll('input[name="ed-mode"]').forEach((r) => r.addEventListener("change", syncMode));
+      syncMode();
       wire(body, {
         onSave: async () => {
           const pick = (sel) => (body.querySelector(sel).value ? parseInt(body.querySelector(sel).value, 10) : null);
           const data = {
             name: body.querySelector("#ed-name").value.trim(),
-            amount: readNumber(body, "#ed-amount"),
+            amount_mode: modeNow(),
+            amount: modeNow() === "fixed" ? readNumber(body, "#ed-amount") : null,
             from_account_id: pick("#ed-from"),
             to_account_id: pick("#ed-to"),
             schedule: readScheduleFields(body.querySelector("#ed-schedule")),
           };
           if (!data.from_account_id || !data.to_account_id) throw new Error("Choose both accounts.");
           if (data.from_account_id === data.to_account_id) throw new Error("From and to must be different accounts.");
-          if (Number.isNaN(data.amount) || data.amount <= 0) throw new Error("Enter an amount.");
+          if (data.amount_mode === "fixed" && (Number.isNaN(data.amount) || data.amount <= 0)) throw new Error("Enter an amount.");
+          if (data.amount_mode !== "fixed" && data.schedule.type === "once") throw new Error("A worked-out amount needs a repeating schedule, e.g. every 1 week.");
           if (existing) await api.updateTransfer(existing.id, data);
           else await api.createTransfer(data);
         },

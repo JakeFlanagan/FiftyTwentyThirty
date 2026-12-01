@@ -131,7 +131,7 @@ function renderBalances(el, ov, profiles) {
                 <td class="indent">${escapeHtml(a.name)}</td>
                 <td>${ROLE_LABELS[a.role]}</td>
                 <td>${escapeHtml(a.bank)}</td>
-                <td class="num ${a.shortfall ? "red strong" : ""}">${money(a.balance)}</td>
+                <td class="num ${a.shortfall ? "red strong" : ""}">${a.private ? '<span class="muted">private</span>' : money(a.balance)}</td>
                 <td class="next">${nextText(a)}</td>
               </tr>`
               )

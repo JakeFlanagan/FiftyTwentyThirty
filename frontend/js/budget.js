@@ -88,7 +88,7 @@ export async function renderBudget(container) {
             return `<tr class="clickable" data-transfer="${t.id}">
               <td>${escapeHtml(t.from_name)}</td><td>${escapeHtml(t.to_name)}</td>
               <td class="muted">${describeSchedule(t.schedule)}</td><td class="mono">${t.next_date ? shortDate(t.next_date) : '<span class="muted">done</span>'}</td>
-              <td class="num">${out ? money(-t.amount) : inn ? money(t.amount, { sign: true }) : money(t.amount)}</td>
+              <td class="num">${t.amount_mode === "wants_weekly" ? '<span class="muted">from Wants</span>' : out ? money(-t.amount) : inn ? money(t.amount, { sign: true }) : money(t.amount)}</td>
             </tr>`;
           }).join("") || '<tr><td colspan="5" class="muted">No transfers.</td></tr>'}
         </tbody>

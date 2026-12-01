@@ -48,7 +48,7 @@ export async function renderAccounts(container) {
             ${groups
               .map(
                 (g) => `
-              <tr class="grp"><td colspan="4">${escapeHtml(g.name)}</td><td class="num">${money(g.accounts.reduce((s, a) => s + a.balance, 0))}</td><td colspan="3"></td></tr>
+              <tr class="grp"><td colspan="4">${escapeHtml(g.name)}</td><td class="num">${money(g.accounts.reduce((s, a) => s + (a.private ? 0 : a.balance), 0))}</td><td colspan="3"></td></tr>
               ${
                 g.accounts.length
                   ? g.accounts
@@ -58,6 +58,9 @@ export async function renderAccounts(container) {
                   <td style="padding-left:20px">${escapeHtml(a.name)}</td>
                   <td>${ROLE_LABELS[a.role]}</td>
                   <td>${escapeHtml(a.bank)}</td>
+                  ${a.private ? `
+                  <td class="tiny" colspan="4"><span class="pill">Private</span> <span class="muted">not tracked; money sent here counts as spent</span></td>
+                  <td style="white-space:nowrap">` : `
                   <td class="tiny">${sourceCell(a)}</td>
                   <td class="num">${money(a.balance)}</td>
                   <td title="${a.balance_updated ? shortDate(a.balance_updated) : ""}">${ageText(a.balance_updated, today)}</td>
@@ -65,7 +68,7 @@ export async function renderAccounts(container) {
                   <td style="white-space:nowrap">
                     ${a.connection_id ? "" : `<button type="button" class="btn btn-small" data-balance="${a.id}">Balance</button>`}
                     <button type="button" class="btn btn-small" data-import="${a.id}">Import</button>
-                    <button type="button" class="btn btn-small" data-txns="${a.id}">Transactions</button>
+                    <button type="button" class="btn btn-small" data-txns="${a.id}">Transactions</button>`}
                     <button type="button" class="btn btn-small" data-edit="${a.id}">Edit</button>
                   </td>
                 </tr>`
@@ -75,7 +78,7 @@ export async function renderAccounts(container) {
               }`
               )
               .join("")}
-            <tr class="tot"><td colspan="4">All accounts</td><td class="num">${money(accounts.reduce((s, a) => s + a.balance, 0))}</td><td colspan="3"></td></tr>
+            <tr class="tot"><td colspan="4">All accounts</td><td class="num">${money(accounts.reduce((s, a) => s + (a.private ? 0 : a.balance), 0))}</td><td colspan="3"></td></tr>
           </tbody>
         </table>
       </div>

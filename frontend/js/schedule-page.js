@@ -32,6 +32,15 @@ export async function renderSchedulePage(container) {
   const transfers = await api.getTransfers();
   const nameOf = new Map(profiles.map((p) => [p.id, p]));
 
+  // A worked-out transfer shows its next amount from the plan.
+  const nextAuto = new Map();
+  for (const e of ov.events) {
+    if (e.auto && e.leg === "transfer_out" && !nextAuto.has(e.source.id)) nextAuto.set(e.source.id, -e.amount);
+  }
+  const transferAmount = (t) =>
+    t.amount_mode === "wants_weekly"
+      ? `<span class="muted tiny">from Wants</span> ${nextAuto.has(t.id) ? money(nextAuto.get(t.id)) : "auto"}`
+      : money(t.amount);
   const rows = [];
   transfers.forEach((x) => rows.push({ profile: nameOf.get(x.from_profile_id), kind: "transfer", label: "Transfer", x }));
   perPerson.forEach(({ profile, income, items, settings }) => {
@@ -112,7 +121,7 @@ export async function renderSchedulePage(container) {
                   ? `${escapeHtml(r.x.from_name)} → ${escapeHtml(r.x.to_name)}`
                   : r.x.account_id ? escapeHtml(accName.get(r.x.account_id) || "") : '<span class="amber">none</span>'
               }</td>
-              <td class="num ${r.kind === "income" ? "blue" : ""}">${r.kind === "transfer" ? money(r.x.amount) : money(r.kind === "income" ? r.x.amount : -r.x.amount, { sign: true })}</td>
+              <td class="num ${r.kind === "income" ? "blue" : ""}">${r.kind === "transfer" ? transferAmount(r.x) : money(r.kind === "income" ? r.x.amount : -r.x.amount, { sign: true })}</td>
             </tr>`
             )
             .join("")}
