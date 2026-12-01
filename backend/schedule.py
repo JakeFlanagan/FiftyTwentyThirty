@@ -59,6 +59,13 @@ def _next_interval_weeks(anchor_date, interval_weeks, from_date, inclusive):
 
 def next_occurrence(schedule, from_date, inclusive=True):
     stype = schedule["type"]
+    if stype in ("monthday", "weekday_ordinal") and schedule.get("anchor_date"):
+        # An optional start date: nothing falls before it.
+        start = schedule["anchor_date"]
+        if isinstance(start, str):
+            start = date.fromisoformat(start)
+        if from_date < start:
+            from_date, inclusive = start, True
     if stype == "monthday":
         return _next_monthday(schedule["day"], from_date, inclusive)
     if stype == "weekday_ordinal":

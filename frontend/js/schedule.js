@@ -46,6 +46,7 @@ export function renderScheduleFields(container, existing, { allowNone = false, a
     } else if (type === "monthday") {
       fieldsDiv.innerHTML = `
         <label class="field">Day of month<input id="sched-day" type="number" min="1" max="31" value="${values.day ?? 1}"></label>
+        <label class="field">Starts on <span class="muted tiny">(optional)</span><input id="sched-start" type="date" value="${values.anchor_date ?? ""}"></label>
       `;
     } else if (type === "weekday_ordinal") {
       const weekOrdinal = values.week_ordinal ?? 1;
@@ -57,6 +58,7 @@ export function renderScheduleFields(container, existing, { allowNone = false, a
         <label class="field">Weekday<select id="sched-weekday">
           ${WEEKDAYS.map((w, i) => `<option value="${i}" ${i === weekday ? "selected" : ""}>${w}</option>`).join("")}
         </select></label>
+        <label class="field">Starts on <span class="muted tiny">(optional)</span><input id="sched-start" type="date" value="${values.anchor_date ?? ""}"></label>
       `;
     } else if (type === "once") {
       fieldsDiv.innerHTML = `
@@ -80,13 +82,14 @@ export function readScheduleFields(container) {
     return { type };
   }
   if (type === "monthday") {
-    return { type, day: parseInt(container.querySelector("#sched-day").value, 10) };
+    return { type, day: parseInt(container.querySelector("#sched-day").value, 10), anchor_date: container.querySelector("#sched-start").value || null };
   }
   if (type === "weekday_ordinal") {
     return {
       type,
       week_ordinal: parseInt(container.querySelector("#sched-ordinal").value, 10),
       weekday: parseInt(container.querySelector("#sched-weekday").value, 10),
+      anchor_date: container.querySelector("#sched-start").value || null,
     };
   }
   if (type === "once") {

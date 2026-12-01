@@ -191,3 +191,13 @@ def test_private_account_is_only_a_destination(client):
         "schedule": {"type": "once", "anchor_date": "2026-01-02"},
     })
     assert once.status_code == 400
+
+
+def test_monthly_schedule_with_start_date():
+    from datetime import date as d
+    from backend import schedule as sm
+    s = {"type": "monthday", "day": 16, "weekday": None, "week_ordinal": None, "interval_weeks": None,
+         "anchor_date": "2027-01-01"}
+    assert sm.next_occurrence(s, d(2026, 12, 1)) == d(2027, 1, 16)
+    assert sm.next_occurrence(s, d(2027, 1, 16), inclusive=False) == d(2027, 2, 16)
+    assert sm.next_occurrence({**s, "anchor_date": None}, d(2026, 12, 1)) == d(2026, 12, 16)
