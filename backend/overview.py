@@ -405,15 +405,9 @@ def cross_person_transfers(transfers, profile_id):
     return tin, tout
 
 
-def build_overview(profiles, settings, income, items, accounts, today, days, transfers=(),
-                   transactions=(), connections=(), dismissed=()):
-    start = today
-    end = today + timedelta(days=days)
-    names = {p["id"]: p["name"] for p in profiles}
-    all_accounts = accounts
-    # Private accounts have no balance to watch; they're only somewhere money goes.
-    accounts = [a for a in all_accounts if not a.get("private")]
-
+def plan_context(profiles, settings, income, items, transfers, start, end):
+    """Budgets, the household budget, worked-out transfer amounts between
+    start and end, and the bill lines that top-ups pay for."""
     # Budgets compare monthly amounts: a 4-weekly payment counts 13/12 a month.
     m_income = [{**s, "amount": hh.per_month(s["amount"], s["schedule"])} for s in income]
     m_items = [{**i, "amount": hh.per_month(i["amount"], i["schedule"])} for i in items]
@@ -428,10 +422,24 @@ def build_overview(profiles, settings, income, items, accounts, today, days, tra
         )
     house = hh.household_profile(profiles)
     household = hh.household_budget(profiles, settings, income, items) if house else None
-    past_start = today - timedelta(days=reconcile.LOOKBACK_DAYS)
-    amounts = allowance_amounts(transfers, budgets, settings, past_start, end, household, items,
+    amounts = allowance_amounts(transfers, budgets, settings, start, end, household, items,
                                 house["id"] if house else None)
     funded = {i for t in transfers if t.get("amount_mode") == "line_weekly" for i in t.get("line_item_ids", [])}
+    return budgets, household, amounts, funded
+
+
+def build_overview(profiles, settings, income, items, accounts, today, days, transfers=(),
+                   transactions=(), connections=(), dismissed=()):
+    start = today
+    end = today + timedelta(days=days)
+    names = {p["id"]: p["name"] for p in profiles}
+    all_accounts = accounts
+    # Private accounts have no balance to watch; they're only somewhere money goes.
+    accounts = [a for a in all_accounts if not a.get("private")]
+
+    past_start = today - timedelta(days=reconcile.LOOKBACK_DAYS)
+    budgets, household, amounts, funded = plan_context(profiles, settings, income, items, transfers, past_start, end)
+    house = hh.household_profile(profiles)
 
     # What should have happened recently, and what actually did.
     past = build_events(profiles, income, items, past_start, today + timedelta(days=1), transfers, amounts, funded)

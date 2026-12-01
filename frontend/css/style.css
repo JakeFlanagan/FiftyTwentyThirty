@@ -418,3 +418,20 @@ input.num-input { font-family: var(--mono); text-align: right; }
 .filter-chips button { font: inherit; font-size: 12.5px; padding: 4px 10px; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink); cursor: pointer; }
 .filter-chips button[aria-pressed="true"] { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
 #modal-overlay { overflow-y: auto; }
+
+/* Transactions and forecast */
+.filters { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: end; }
+.filters .field { min-width: 130px; }
+.filters .grow { flex: 1 1 200px; }
+.card .hero { font-family: var(--mono); font-size: 24px; margin: 6px 0 2px; }
+.card.bad { border-top-color: var(--red); }
+.chart { position: relative; width: 100%; overflow: hidden; background: var(--sheet); border: 1px solid var(--rule); padding: 8px 0; }
+.chart svg { display: block; max-width: 100%; height: auto; }
+.chart .axis { font-family: var(--mono); font-size: 11px; fill: var(--muted); }
+.chart .label { font-family: var(--sans); font-size: 12px; fill: var(--ink); }
+.legend i.dash { background: none; border-top: 2px dashed var(--muted); height: 0; width: 18px; vertical-align: 3px; }
+.legend { margin-top: 8px; }
+.tip { position: absolute; top: 12px; min-width: 180px; background: var(--sheet); border: 1px solid var(--ink); padding: 8px 10px; font-size: 12.5px; pointer-events: none; box-shadow: 0 2px 6px rgba(0,0,0,0.12); }
+.tip i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; }
+.tip .mono { font-family: var(--mono); }
+tr.muted td { color: var(--faint); }

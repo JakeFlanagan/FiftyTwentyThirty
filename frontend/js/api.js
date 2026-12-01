@@ -114,3 +114,13 @@ export const exampleCsvUrl = () => "/api/csv/example";
 // Household budget
 export const getHousehold = () => request("/api/household");
 export const setShares = (shares) => request("/api/household/shares", json("PUT", { shares }));
+
+// Transactions and forecast
+const qs = (params) =>
+  Object.entries(params)
+    .filter(([, v]) => v !== "" && v != null)
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .join("&");
+export const getTransactionMonths = () => request("/api/transactions/months");
+export const searchTransactions = (params) => request(`/api/transactions?${qs(params)}`);
+export const getForecast = (months) => request(`/api/forecast?months=${months}`);
