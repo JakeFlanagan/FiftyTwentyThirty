@@ -5,6 +5,13 @@ bills, wants, and savings as line items under three buckets and tracks savings p
 separately. This is a planner, not a transaction ledger: no history, no receipts,
 current-month plan only.
 
+<p>
+  <img src="docs/budget.png" width="49%" alt="Budget page">
+  <img src="docs/board.png" width="49%" alt="Notice board">
+</p>
+
+This is finished and no longer maintained. It works as it is.
+
 ## Features
 
 - **Recurring schedules** - income sources and needs/wants line items can repeat on a day of

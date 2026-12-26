@@ -1,7 +1,7 @@
 services:
   budget-planner:
     image: docker.io/jakeflanagan/fiftytwentythirty:main
-    container_name: eighty-twenty-thirty
+    container_name: fifty-twenty-thirty
     ports:
       - "5000:5000"
     volumes:
